@@ -1,4 +1,4 @@
 langVersion: 1.13
 version: 0.1
 sourcesDir: src
-dependencies: [kotlin-shared, kt2ard-samples]
+dependencies: [kotlin-shared, kt2ard-samples, arend-lib]

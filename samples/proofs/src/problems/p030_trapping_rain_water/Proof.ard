@@ -6,6 +6,10 @@
 -- most the taller of `h l` and `h r`, so the side that moves has the lower maximum, and the water
 -- the code adds for the bar it moves to is that bar's water; and `vol` is the water of the bars
 -- outside the open interval `(l, r)`. When the pointers meet, that is every bar.
+\import Logic.Meta (contradiction)
+\import Meta (cases)
+\import Paths.Meta (rewrite, rewriteI)
+\import ProofOrder
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -38,14 +42,14 @@
 \func natSum-update {n j : Nat} {f g : Nat -> Nat} (jn : ltN j n = true)
   (same : \Pi (i : Nat) -> ltN i n = true -> eqN i j = false -> g i = f i) (fj : f j = 0)
   : natSum n g = natSum n f Nat.+ g j \elim n
-  | 0 => absurd (false/=true (inv (ltN-0-right {j}) *> jn))
+  | 0 => ltN-zero-elim {j} jn
   | suc n => ltN-cases j n
       (\lam lt =>
         pmap2 (Nat.+) (natSum-update lt (\lam i q => same i (ltN-step q)) fj) (same n (ltN-suc n) (eqN-sym *> eqN-ltN lt))
           *> plus-assoc _ (g j) (f n) *> pmap (natSum n f Nat.+) (plus-comm (g j) (f n)) *> inv (plus-assoc _ (f n) (g j)))
       (\lam ge =>
         \let jeq : j = n => leN-antisym (ltN-to-leN jn) ge
-        \in pmap2 (Nat.+) (natSum-ext (\lam i q => same i (ltN-step q) (transport (\lam z => eqN i z = false) (inv jeq) (eqN-ltN q))))
+        \in pmap2 (Nat.+) (natSum-ext (\lam i q => same i (ltN-step q) (rewrite jeq (eqN-ltN q))))
                           (pmap g (inv jeq))
             *> pmap (\lam z => natSum n f Nat.+ z Nat.+ g j) (inv (inv (pmap f jeq) *> fj)))
 
@@ -103,14 +107,14 @@
   => last-lt' B.6
   \where
     \func last-lt' {n : Nat} (p : ltN 0 n = true) : ltN (natPred n) n = true \elim n
-      | 0 => absurd (false/=true p)
+      | 0 => contradiction
       | suc n => ltN-suc n
 
 \func lt-last {height : Arr Int32} {i : Nat} (p : ltN i (alen height) = true) : leN i (last height) = true
   => lt-last' p
   \where
     \func lt-last' {i n : Nat} (p : ltN i n = true) : leN i (natPred n) = true \elim n
-      | 0 => absurd (false/=true (inv (ltN-0-right {i}) *> p))
+      | 0 => ltN-zero-elim {i} p
       | suc n => ltN-to-leN p
 
 \func h-le-L {height : Arr Int32} {i j : Nat} (p : leN j i = true) : leN (hN height j) (L height i) = true => mx-ge p
@@ -119,7 +123,7 @@
 
 -- | `h j <= R i` for `i <= j <= last`.
 \func h-le-R {height : Arr Int32} {i j : Nat} (ij : leN i j = true) (jl : leN j (last height) = true) : leN (hN height j) (R height i) = true
-  => transport (\lam z => leN (hN height z) (R height i) = true) (plus-natSub ij)
+  => rewriteI (plus-natSub ij)
        (mx-ge {natSub (last height) i} {natSub j i} {\lam k => hN height (i Nat.+ k)} (natSub-mono-l jl))
 
 \func R-last {height : Arr Int32} : R height (last height) = hN height (last height)
@@ -134,7 +138,7 @@
 
 -- | An index `i + k` with `i <= l` and `k <= l - i` is at most `l`.
 \func plus-le {i k l : Nat} (il : leN i l = true) (q : leN k (natSub l i) = true) : leN (i Nat.+ k) l = true
-  => transport (\lam z => leN (i Nat.+ k) z = true) (plus-natSub il) (leN-plus (leN-refl {i}) q)
+  => rewriteI (plus-natSub il) (leN-plus (leN-refl {i}) q)
 
 \func R-bound {height : Arr Int32} {C N : Nat} (B : Bars height C N) {i : Nat} (p : ltN i (alen height) = true) : leN (R height i) C = true
   => mx-le (\lam k q => B.1 (i Nat.+ k) (leN-ltN-trans (plus-le (lt-last p) q) (last-lt B)))
@@ -142,7 +146,7 @@
 \func wN-bound {height : Arr Int32} {C N : Nat} (B : Bars height C N) {i : Nat} (p : ltN i (alen height) = true) : leN (wN height i) C = true
   => leN-trans (natSub-le {natMin (L height i) (R height i)} {hN height i}) (leN-trans natMin-le-l (L-bound B p))
 
-\func wN-first {height : Arr Int32} : wN height 0 = 0 => natSub-zero (natMin-le-l {hN height 0} {R height 0})
+\func wN-first {height : Arr Int32} : wN height 0 = 0 => natSub-zero natMin-le-l
 
 \func wN-last {height : Arr Int32} : wN height (last height) = 0
   => natSub-zero (transport (\lam z => leN (natMin (L height (last height)) z) (hN height (last height)) = true) (inv R-last) natMin-le-r)
@@ -202,7 +206,7 @@
 
 -- | `r <= i` and `r - 1 <= i` agree except at `i = r - 1`.
 \func leN-pred-same {i r : Nat} (r0 : ltN 0 r = true) (p : eqN i (natPred r) = false) : leN (natPred r) i = leN r i \elim r
-  | 0 => absurd (false/=true r0)
+  | 0 => contradiction
   | suc r => inv (leN-suc-same' p)
   \where
     \func leN-suc-same' {i r : Nat} (p : eqN i r = false) : leN (suc r) i = leN r i
@@ -227,9 +231,9 @@
              *> pmap (counted height l r Nat.+) (acc-in {height} {suc l} {r} {suc l} (pmap (\lam c => c or leN r (suc l)) (leN-refl {suc l})) *> w))
        (\lam rsl =>
          \let req : suc l = r => leN-antisym (ltN-to-leN lr) rsl
-         \in natSum-ext (\lam i _ => \case eqN i (suc l) \as b, idp : eqN i (suc l) = b \with {
+         \in natSum-ext (\lam i _ => cases (eqN i (suc l) arg addPath) \with {
                | false, q => same i q
-               | true, q => \let ir : leN r i = true => transport (\lam z => leN z i = true) req (transport (\lam z => leN (suc l) z = true) (inv (eqN-eq q)) (leN-refl {suc l}))
+               | true, q => \let ir : leN r i = true => rewriteI req (rewrite (eqN-eq q) (leN-refl {suc l}))
                             \in acc-in {height} {suc l} {r} {i} (pmap (\lam c => leN i (suc l) or c) ir *> or-true) *> inv (acc-in {height} {l} {r} {i} (pmap (\lam c => leN i l or c) ir *> or-true))
              })
              *> inv (pmap (counted height l r Nat.+) (natSub-zero (transport (\lam z => leN (L height l) (hN height z) = true) (inv req) Lr))))
@@ -249,7 +253,7 @@
               | Rj : R height j = natMax (hN height j) (R height r)
                   => R-step jl *> pmap (\lam z => natMax (hN height j) (R height z)) sj
               | inside : leN (R height j) (L height j) = true
-                  => transport (\lam z => leN z (L height j) = true) (inv Rj)
+                  => rewrite Rj
                        (natMax-le (h-le-L {height} {j} {j} (leN-refl {j})) (leN-trans Rl (h-le-L {height} {j} {l} (leN-of-ltN lj))))
               | w : wN height j = natSub (R height r) (hN height j)
                   => pmap (\lam z => natSub z (hN height j)) (natMin-eq-r inside *> Rj *> natMax-comm) *> natSub-max
@@ -259,15 +263,15 @@
              *> pmap (counted height l r Nat.+) (acc-in {height} {l} {j} {j} (pmap (\lam c => leN j l or c) (leN-refl {j}) *> or-true) *> w))
        (\lam jl =>
          \let leq : l = j => leN-antisym (ltN-pred lr) jl
-         \in natSum-ext (\lam i _ => \case eqN i j \as b, idp : eqN i j = b \with {
+         \in natSum-ext (\lam i _ => cases (eqN i j arg addPath) \with {
                | false, q => same i q
-               | true, q => \let il : leN i l = true => transport (\lam z => leN i z = true) (inv leq) (transport (\lam z => leN z j = true) (inv (eqN-eq q)) (leN-refl {j}))
+               | true, q => \let il : leN i l = true => rewrite (leq, eqN-eq q) (leN-refl {j})
                             \in acc-in {height} {l} {j} {i} (pmap (\lam c => c or leN j i) il) *> inv (acc-in {height} {l} {r} {i} (pmap (\lam c => c or leN r i) il))
              })
              *> inv (pmap (counted height l r Nat.+) (natSub-zero (transport (\lam z => leN (R height r) (hN height z) = true) leq Rl))))
   \where {
     \func ltN-pred {a b : Nat} (p : ltN a b = true) : leN a (natPred b) = true \elim b
-      | 0 => absurd (false/=true (inv (ltN-0-right {a}) *> p))
+      | 0 => ltN-zero-elim {a} p
       | suc b => ltN-to-leN p
   }
 
@@ -302,8 +306,8 @@
   : imax (isub a b) 0 = {Nat} natSub a b
   => ltN-cases a b
        (\lam lt => imax-neg-left-nat (isub-neg lt (leN-of-ltN (leN-ltN-trans pb cB))) idp *> inv (natSub-zero (leN-of-ltN lt)))
-       (\lam ge => imax-small (small-of (transport (\lam z => ltN z 2147483648 = true) (inv (isub-small ge))
-                                           (leN-ltN-trans (leN-trans (natSub-le {a} {b}) pa) cB))) idp
+       (\lam ge => imax-small (small-of (rewrite (isub-small ge)
+                                           (leN-ltN-trans (leN-trans natSub-le pa) cB))) idp
                    *> pmap (\lam z => natMax z 0) (isub-small ge) *> natMax-eq-l {natSub a b} {0} (leN-0 {natSub a b}))
 
 \func step (f : Nat) (height : Arr Int32) (C N : Nat) (B : Bars height C N)
@@ -406,7 +410,7 @@
                    (ltN-cases {(leN i s.2 or leN s.5 i) = true} i s.2
                       (\lam a => pmap (\lam c => c or leN s.5 i) (leN-of-ltN a))
                       (\lam b => pmap (\lam c => leN i s.2 or c) (transport (\lam z => leN z i = true) leq b) *> or-true)))
-          | vs : isNeg s.3 = false => small-of (transport (\lam z => ltN z 2147483648 = true) (inv I.7) (leN-ltN-trans (counted-bound B s.2 s.5) B.2))
+          | vs : isNeg s.3 = false => small-of (rewrite I.7 (leN-ltN-trans (counted-bound B s.2 s.5) B.2))
      \in toZ-small vs *> pmap pos (I.7 *> all) *> inv (sumBelow-nat (\lam i q => water-nat B q))
 
 \func loop-step (f : Nat) (height : Arr Int32) (C N : Nat) (B : Bars height C N)

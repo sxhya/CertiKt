@@ -1,0 +1,19 @@
+-- | The order on Nat used by arithmetic tactics and the Boolean comparisons used by Kotlin.
+\import Arith.Nat (NatSemiring, NatOrder, zero<=_, suc<=suc)
+\import Kt.Arith (leN-0, leN-ltN-trans, ltN-0-right, ltN-suc-suc)
+\import Kt.Base
+\import Kt.Lemmas (absurd, false/=true, inv, *>, ltN-suc)
+\import Logic.Meta (contradiction)
+
+\func leToOrder {a b : Nat} (p : leN a b = true) : a NatSemiring.<= b \elim a, b
+  | 0, _ => zero<=_
+  | suc _, 0 => contradiction
+  | suc a, suc b => suc<=suc (leToOrder {a} {b} p)
+
+\func ltFromOrder {a b : Nat} (p : a NatSemiring.< b) : ltN a b = true \elim a, b, p
+  | 0, suc b, NatOrder.zero<suc => leN-ltN-trans {0} {b} {suc b} (leN-0 {b}) (ltN-suc b)
+  | suc a, suc b, NatOrder.suc<suc p => ltN-suc-suc {a} {b} (ltFromOrder p)
+
+-- | An index below zero is an impossible branch of a loop or list traversal.
+\func ltN-zero-elim {n : Nat} {A : \Type} (p : ltN n 0 = true) : A
+  => absurd (false/=true (inv (ltN-0-right {n}) *> p))

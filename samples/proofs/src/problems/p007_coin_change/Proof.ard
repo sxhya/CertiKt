@@ -17,6 +17,11 @@
 -- `row-skip`), and `relax-step-code` that the code's `minOf(dp[i], dp[i - coin] + 1)` is the next
 -- relaxation, without overflow. The final `if (dp[amount] > amount) -1 else dp[amount]` is
 -- `answer-none` or `answer-found`.
+\import Algebra.Meta (linarith)
+\import Arith.Nat (NatSemiring)
+\import Meta (cases, unfold)
+\import Paths.Meta (rewrite, rewriteI)
+\import ProofOrder
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -60,18 +65,16 @@
 
 \func relax-suc-true {c : Nat -> Nat} {K : Nat} {b : Nat -> Nat} {a j : Nat} (q : leN (c j) a = true)
   : dpRelax c K b a (suc j) = natMin (dpRelax c K b a j) (suc (b (natSub a (c j))))
-  => transport (\lam x => if x (natMin (dpRelax c K b a j) (suc (b (natSub a (c j))))) (dpRelax c K b a j)
-                            = natMin (dpRelax c K b a j) (suc (b (natSub a (c j))))) (inv q) idp
+  => rewrite q idp
 
 \func relax-suc-false {c : Nat -> Nat} {K : Nat} {b : Nat -> Nat} {a j : Nat} (q : leN (c j) a = false)
   : dpRelax c K b a (suc j) = dpRelax c K b a j
-  => transport (\lam x => if x (natMin (dpRelax c K b a j) (suc (b (natSub a (c j))))) (dpRelax c K b a j)
-                            = dpRelax c K b a j) (inv q) idp
+  => rewrite q idp
 
 \func relax-step-le {c : Nat -> Nat} {K : Nat} {b : Nat -> Nat} {a j : Nat}
   : leN (dpRelax c K b a (suc j)) (dpRelax c K b a j) = true
   => if-cases {_} {\lam z => leN z (dpRelax c K b a j) = true} (leN (c j) a)
-       (\lam _ => natMin-le-l {dpRelax c K b a j} {suc (b (natSub a (c j)))}) (\lam _ => leN-refl {dpRelax c K b a j})
+       (\lam _ => natMin-le-l) (\lam _ => leN-refl {dpRelax c K b a j})
 
 -- Bounds
 
@@ -98,13 +101,11 @@
 -- | After the coins below `j`, `dp[a]` is at most `b (a - c_k) + 1` for each such coin `c_k <= a`.
 \func relax-le-each {c : Nat -> Nat} {K : Nat} {b : Nat -> Nat} {a k : Nat} (j : Nat) (kj : ltN k j = true) (ca : leN (c k) a = true)
   : leN (dpRelax c K b a j) (suc (b (natSub a (c k)))) = true \elim j
-  | 0 => absurd (false/=true (inv (ltN-0-right {k}) *> kj))
+  | 0 => ltN-zero-elim {k} kj
   | suc j => \case ltN-suc-cases kj \with {
     | inl kj' => leN-trans (relax-step-le {c} {K} {b} {a} {j}) (relax-le-each {c} {K} {b} {a} {k} j kj' ca)
-    | inr e => transport (\lam z => leN (dpRelax c K b a (suc j)) (suc (b (natSub a (c z)))) = true) (inv e)
-        (transport (\lam z => leN z (suc (b (natSub a (c j)))) = true)
-          (inv (relax-suc-true {c} {K} {b} {a} {j} (transport (\lam z => leN (c z) a = true) e ca)))
-          (natMin-le-r {dpRelax c K b a j} {suc (b (natSub a (c j)))}))
+    | inr e => rewrite (e, relax-suc-true {c} {K} {b} {a} {j} (transport (\lam z => leN (c z) a = true) e ca))
+          natMin-le-r
   }
 
 -- | `dp[a]` after the coins below `j` is its start value, or `b (a - c_k) + 1` for one of them.
@@ -138,29 +139,28 @@
     \in \case leN (c j) a \as x, idp : leN (c j) a = x \with {
       | false, q => relax-suc-false q *> ih *> inv (relax-suc-false q)
       | true, q => relax-suc-true q
-          *> pmap2 natMin ih (pmap suc (h (natSub a (c j)) (natSub-lt-self {a} {c j} (cp j (ltN-suc j)) q)))
+          *> pmap2 natMin ih (pmap suc (h (natSub a (c j)) (natSub-lt-self (cp j (ltN-suc j)) q)))
           *> inv (relax-suc-true q)
     }
 
 -- The table
 
 \func tab-other {c : Nat -> Nat} {n K : Nat} (m a : Nat) (ne : eqN a m = false) : dpTab c n K (suc m) a = dpTab c n K m a
-  => transport (\lam x => if x (dpRelax c K (dpTab c n K m) m n) (dpTab c n K m a) = dpTab c n K m a) (inv ne) idp
+  => rewrite ne idp
 
 \func tab-same {c : Nat -> Nat} {n K : Nat} (m : Nat) : dpTab c n K (suc m) m = dpRelax c K (dpTab c n K m) m n
-  => transport (\lam x => if x (dpRelax c K (dpTab c n K m) m n) (dpTab c n K m m) = dpRelax c K (dpTab c n K m) m n)
-       (inv (eqN-refl {m})) idp
+  => rewrite (eqN-refl {m}) idp
 
 -- | Cells at or above `m` still hold their start values.
 \func tab-above {c : Nat -> Nat} {n K : Nat} (m a : Nat) (p : leN m a = true) : dpTab c n K m a = dpStart K a \elim m
   | 0 => idp
   | suc m =>
-    \let lt : ltN m a = true => leN-to-ltN {m} {a} p
+    \let lt : ltN m a = true => leN-to-ltN p
     \in tab-other {c} {n} {K} m a (eqN-sym {a} {m} *> eqN-ltN lt) *> tab-above {c} {n} {K} m a (leN-of-ltN lt)
 
 -- | Cells below `m` hold their final values.
 \func tab-below {c : Nat -> Nat} {n K : Nat} (m a : Nat) (p : ltN a m = true) : dpTab c n K m a = dpBest c n K a \elim m
-  | 0 => absurd (false/=true (inv (ltN-0-right {a}) *> p))
+  | 0 => ltN-zero-elim {a} p
   | suc m => \case ltN-suc-cases p \with {
     | inl q => tab-other {c} {n} {K} m a (eqN-ltN q) *> tab-below {c} {n} {K} m a q
     | inr e => pmap (\lam z => dpTab c n K (suc z) a) (inv e)
@@ -171,7 +171,7 @@
   => tab-same {c} {n} {K} a *> relax-ext {c} {K} {dpTab c n K a} {dpBest c n K} a n cp (\lam x q => tab-below {c} {n} {K} a x q)
 
 \func best-0 {c : Nat -> Nat} {n K : Nat} : dpBest c n K 0 = 0
-  => leN-0-eq (transport (\lam z => leN z 0 = true) (inv (tab-same {c} {n} {K} 0)) (relax-le-start {c} {K} {dpTab c n K 0} {0} n))
+  => leN-0-eq (rewrite (tab-same {c} {n} {K} 0) (relax-le-start {c} {K} {dpTab c n K 0} {0} n))
 
 -- Combinations, as multiplicities `uses i` of the coins below `n`
 
@@ -227,19 +227,18 @@
 -- | With positive coins, a combination has at most as many coins as its value.
 \func cnt-le-val {c : Nat -> Nat} {n : Nat} (cp : CoinsPos c n) (uses : Nat -> Nat) : leN (cCnt n uses) (cVal c n uses) = true
   => natSum-le {n} {uses} {\lam i => uses i Nat.* c i}
-       (\lam i q => transport (\lam z => leN z (uses i Nat.* c i) = true) (mul-1-r (uses i))
-                      (leN-mul-r {uses i} {1} {c i} (ltN-to-leN (cp i q))))
+       (\lam i q => rewriteI (mul-1-r (uses i)) (leN-mul-r {uses i} {1} {c i} (ltN-to-leN (cp i q))))
 
 -- | A combination with a positive value uses some coin `c_k <= a`; without one coin `k` it makes up
 -- `a - c_k` with one coin fewer.
 \func split-coin {c : Nat -> Nat} {n : Nat} (uses : Nat -> Nat) {a : Nat} (va : cVal c n uses = suc a)
   : \Sigma (k : Nat) (ltN k n = true) (leN (c k) (suc a) = true)
            (cCnt n uses = suc (cCnt n (dropCoin uses k))) (cVal c n (dropCoin uses k) = natSub (suc a) (c k))
-  => \let | fp => natSum-pos {n} {\lam i => uses i Nat.* c i} (transport (\lam z => ltN 0 z = true) (inv va) idp)
+  => \let | fp => natSum-pos {n} {\lam i => uses i Nat.* c i} (rewrite va idp)
           | k => fp.1
           | pu => mul-pos-l {uses k} {c k} fp.3
           | e : suc a = cVal c n (dropCoin uses k) Nat.+ c k => inv va *> drop-val {c} {n} uses {k} {pu.1} fp.2 pu.2
-     \in (k, fp.2, transport (\lam z => leN (c k) z = true) (inv e) (leN-plus-l {cVal c n (dropCoin uses k)} {c k}),
+     \in (k, fp.2, rewrite e (leN-plus-l {cVal c n (dropCoin uses k)} {c k}),
           drop-cnt {n} uses {k} {pu.1} fp.2 pu.2,
           inv (pmap (\lam z => natSub z (c k)) e *> natSub-plus-r (cVal c n (dropCoin uses k)) (c k)))
 
@@ -249,14 +248,14 @@
 \func best-lower {c : Nat -> Nat} {n K : Nat} (cp : CoinsPos c n) (t a : Nat) (uses : Nat -> Nat)
                  (ct : cCnt n uses = t) (va : cVal c n uses = a)
   : leN (dpBest c n K a) t = true \elim t, a
-  | t, 0 => transport (\lam z => leN z t = true) (inv (best-0 {c} {n} {K})) (leN-0 {t})
+  | t, 0 => rewrite (best-0 {c} {n} {K}) (leN-0 {t})
   | 0, suc a => \let s => split-coin {c} {n} uses va \in absurd (suc/=0 (inv s.4 *> ct))
   | suc t, suc a =>
     \let | s => split-coin {c} {n} uses va
          | ih : leN (dpBest c n K (natSub (suc a) (c s.1))) t = true
              => best-lower {c} {n} {K} cp t (natSub (suc a) (c s.1)) (dropCoin uses s.1) (pmap natPred (inv s.4 *> ct)) s.5
          | X => dpBest c n K (natSub (suc a) (c s.1))
-    \in transport (\lam z => leN z (suc t) = true) (inv (best-eq {c} {n} {K} cp (suc a)))
+    \in rewrite (best-eq {c} {n} {K} cp (suc a))
           (leN-trans {dpRelax c K (dpBest c n K) (suc a) n} {suc X} {suc t}
             (relax-le-each {c} {K} {dpBest c n K} {suc a} {s.1} n s.2 s.3) (leN-suc-suc {X} {t} ih))
 
@@ -267,7 +266,7 @@
 -- | The base case of `best-witness`: the start value below the cap is that of amount 0.
 \func witness-base {c : Nat -> Nat} {n K : Nat} {t a : Nat} (be : dpBest c n K a = dpStart K a) (bt : dpBest c n K a = t) (tK : ltN t K = true)
   : \Sigma (uses : Nat -> Nat) (cVal c n uses = a) (cCnt n uses = t)
-  => \let a0 : a = 0 => start-lt (transport (\lam z => ltN z K = true) (inv bt *> be) tK)
+  => \let a0 : a = 0 => start-lt (rewriteI (inv bt *> be) tK)
      \in (noCoins, val-none {c} {n} *> inv a0, cnt-none {n} *> inv (best-0 {c} {n} {K}) *> pmap (dpBest c n K) (inv a0) *> bt)
 
 -- | Upper bound: below the cap, `dpBest a` coins make up `a`.
@@ -309,7 +308,7 @@
 -- | The cap and the cap plus one fit in an `Int`: `amount + 2 < 2^31`.
 \func cap-small {coins : Arr Int32} {amount : Int32} (inp : Input coins amount) : ltN (suc (suc amount)) 2147483648 = true
   => leN-ltN-trans {suc (suc amount)} {10002} {2147483648}
-       (leN-suc-suc {suc amount} {10001} (leN-suc-suc {amount} {10000} (amount-facts inp).2)) idp
+       (leN-suc-suc (leN-suc-suc (amount-facts inp).2)) idp
 
 \func paid-eq {coins : Arr Int32} {amount : Int32} (inp : Input coins amount) (uses : Nat -> Nat)
   : paid coins uses = pos (cVal (coinVal coins) (alen coins) uses)
@@ -332,15 +331,14 @@
 -- | `dp[amount] <= amount`: the fewest coins case.
 \func answer-found {coins : Arr Int32} {amount : Int32} (inp : Input coins amount) (r : Int32)
                    (rv : r = {Nat} dpAnswer coins amount) (le : leN r amount = true) : Answer coins amount r
-  => \let | rs : isNeg r = false => small-of-le {r} {10000} (leN-trans {r} {amount} {10000} le (amount-facts inp).2) idp
+  => \let | rs : isNeg r = false => small-of-le {r} {10000} (leN-trans le (amount-facts inp).2) idp
           | rz : toZ r = pos r => toZ-small rs
           | w => best-witness {coinVal coins} {alen coins} {suc amount} (coins-pos inp) r amount (inv rv)
-                   (leN-ltN-trans {r} {amount} {suc amount} le (ltN-suc amount))
-     \in inl (\lam uses m => transport (\lam z => (z <=Z coinCount coins uses) = true) (inv rz)
-                (transport (\lam z => (pos r <=Z z) = true) (inv (count-eq coins uses))
+                   (leN-ltN-trans le (ltN-suc amount))
+     \in inl (\lam uses m => rewrite (rz, count-eq coins uses)
                   (pos-le-intro (transport (\lam z => leN z (cCnt (alen coins) uses) = true) (inv rv)
                      (best-lower {coinVal coins} {alen coins} {suc amount} (coins-pos inp) (cCnt (alen coins) uses) amount uses idp
-                        (makes-val inp uses m))))),
+                        (makes-val inp uses m)))),
               (w.1, val-makes inp w.1 w.2, count-eq coins w.1 *> pmap pos w.3 *> inv rz))
 
 -- | `dp[amount] > amount`: no combination makes up `amount`, and the answer is -1.
@@ -350,8 +348,8 @@
        \let | lo : leN (dpAnswer coins amount) (cCnt (alen coins) uses) = true
                 => best-lower {coinVal coins} {alen coins} {suc amount} (coins-pos inp) (cCnt (alen coins) uses) amount uses idp (makes-val inp uses m)
             | cv : leN (cCnt (alen coins) uses) amount = true
-                => transport (\lam z => leN (cCnt (alen coins) uses) z = true) (makes-val inp uses m) (cnt-le-val (coins-pos inp) uses)
-       \in false/=true (inv (leN-elim (leN-trans {dpAnswer coins amount} {cCnt (alen coins) uses} {amount} lo cv)) *> gt),
+                => rewriteI (makes-val inp uses m) (cnt-le-val (coins-pos inp) uses)
+       \in false/=true (inv (leN-elim (leN-trans lo cv)) *> gt),
      m1v)
 
 -- Facts for the loops
@@ -361,7 +359,7 @@
 \func dpRow (c : Nat -> Nat) (n K i j a : Nat) : Nat => if (eqN a i) (dpRelax c K (dpTab c n K i) i j) (dpTab c n K i a)
 
 \func row-start {c : Nat -> Nat} {n K : Nat} (i a : Nat) : dpRow c n K i 0 a = dpTab c n K i a
-  => \case eqN a i \as x, idp : eqN a i = x \with {
+  => cases (eqN a i arg addPath) \with {
     | true, q => transport (\lam x => if x (dpStart K i) (dpTab c n K i a) = dpTab c n K i a) (inv q)
                    (inv (pmap (dpTab c n K i) (eqN-eq q) *> tab-above {c} {n} {K} i i (leN-refl {i})))
     | false, q => transport (\lam x => if x (dpStart K i) (dpTab c n K i a) = dpTab c n K i a) (inv q) idp
@@ -381,7 +379,7 @@
 
 -- | `i - c_j` is another cell than `i`, for a positive coin `c_j <= i`.
 \func below-ne {c : Nat -> Nat} {i j : Nat} (cpos : ltN 0 (c j) = true) (ca : leN (c j) i = true) : eqN (natSub i (c j)) i = false
-  => eqN-ltN (natSub-lt-self {i} {c j} cpos ca)
+  => eqN-ltN (natSub-lt-self cpos ca)
 
 -- | The code's update `dp[a] = minOf(dp[a], dp[a - c_j] + 1)` for `c_j <= a`, with `x = dp[a]` and
 -- `y = dp[a - c_j]`, computes the relaxation with coin `j`, without overflow.
@@ -391,9 +389,9 @@
   : imin x (iadd y 1) = {Nat} dpRelax c K b a (suc j)
   => \let | Kb : ltN K 2147483648 = true => ltN-trans {K} {suc K} {2147483648} (ltN-suc K) Ks
           | y1 : iadd y 1 = {Nat} suc y => iinc-small {y} {K} yK Kb
-          | xs : isNeg x = false => small-of-le {x} {K} (transport (\lam z => leN z K = true) (inv xv) (relax-le-K {c} {K} {b} {a} j)) Kb
+          | xs : isNeg x = false => small-of-le {x} {K} (rewrite xv (relax-le-K {c} {K} {b} {a} j)) Kb
           | ys : isNeg (iadd y 1) = false
-              => small-of-le {iadd y 1} {suc K} (transport (\lam z => leN z (suc K) = true) (inv y1) (leN-suc-suc {y} {K} yK)) Ks
+              => small-of-le {iadd y 1} {suc K} (rewrite y1 (leN-suc-suc yK)) Ks
      \in imin-small xs ys *> pmap2 natMin xv (y1 *> pmap suc yv) *> inv (relax-suc-true {c} {K} {b} {a} {j} ca)
 
 -- Phase B: the code
@@ -475,23 +473,23 @@
   => \let | nB : ltN n 2147483648 = true => leN-ltN-trans {n} {12} {2147483648} inp.2 idp
           | nm : n Nat.mod 4294967296 = {Nat} n => mod-small {n} {4294967296} (ltN-trans {n} {2147483648} {4294967296} nB idp)
           | af => amount-facts {arr d n es} {amount} inp
-     \in (leN-to-ltN {0} {n} inp.1, nB, nm,
+     \in (leN-to-ltN inp.1, nB, nm,
           \lam j lt => thaw-cell cInt kInt d n es j lt (leN-trans {n} {2147483648} {4294967296} (leN-of-ltN nB) idp) (sameVal-int d),
           af.1, af.2, iinc-small {amount} {10000} af.2 idp, inp)
 
 -- | An index at most `amount` is inside `dp`.
 \func in-dp {d : Int32} {n : Nat} {es : Trie Int32} {amount : Int32} (F : Facts d n es amount) {a : Nat} (aA : leN a amount = true)
   : ltN a (iadd amount 1) = true
-  => transport (\lam z => ltN a z = true) (inv F.7) (leN-ltN-trans {a} {amount} {suc amount} aA (ltN-suc amount))
+  => rewrite F.7 (leN-ltN-trans aA (ltN-suc amount))
 
 \func small-amount {d : Int32} {n : Nat} {es : Trie Int32} {amount : Int32} (F : Facts d n es amount) {a : Nat} (aA : leN a amount = true)
   : ltN a 2147483648 = true
-  => leN-ltN-trans {a} {10000} {2147483648} (leN-trans {a} {amount} {10000} aA F.6) idp
+  => leN-ltN-trans {a} {10000} {2147483648} (leN-trans aA F.6) idp
 
 -- The inner loop
 
 \func lastIn (n : Nat) (p : ltN 0 n = true) (nm : n Nat.mod 4294967296 = {Nat} n) : isub (n Nat.mod 4294967296) 1 = {Nat} natPred n
-  => isub-small {n Nat.mod 4294967296} {1} (transport (\lam z => leN 1 z = true) (inv nm) (ltN-to-leN p))
+  => isub-small {n Nat.mod 4294967296} {1} (rewrite nm (ltN-to-leN p))
        *> pmap (\lam z => natSub z 1) nm *> natSub-1 {n}
 
 -- | The inner loop's invariant after coin `j`, from the row's cells.
@@ -527,7 +525,7 @@
           | U => unfold5 f (arr d n es) amount i s again j s' again' coin
      \in runs-heap J.3.2
           (runs-bind (arrGet-at {Int32} {cInt} {0} {j} {HD d n es L rs} idp lt (pmap decInt (F.4 j lt)))
-            (transport (\lam R => Runs P R (HD d n es L rs)) (inv U.2)
+            (rewrite U.2
               (if-cases {KM Int32} {\lam m => Runs P m (HD d n es L rs)} (ile coin i) {U.1} {again' ()}
                  (\lam q =>
                    \let | ca : leN coin i = true => inv cmp *> q
@@ -536,20 +534,19 @@
                         | iv : isub i coin = {Nat} natSub i coin => isub-small ca
                         | a2 => isub i coin
                         | a2A : leN a2 amount = true
-                            => transport (\lam z => leN z amount = true) (inv iv) (leN-trans {natSub i coin} {i} {amount} (natSub-le {i} {coin}) iA)
+                            => rewrite iv (leN-trans natSub-le iA)
                         | Cy => cells a2 a2A
                         | xv : Ci.1 = {Nat} dpRelax c K (dpTab c n K i) i j => Ci.3 *> row-same {c} {n} {K} i j
                         | yv : Cy.1 = {Nat} dpTab c n K i (natSub i (c j))
                             => Cy.3 *> pmap (dpRow c n K i j) iv *> row-other {c} {n} {K} i j (natSub i coin) (below-ne {c} {i} {j} cf.2 ca)
-                        | yK : leN Cy.1 K = true => transport (\lam z => leN z K = true) (inv yv) (tab-le-K {c} {n} {K} i (natSub i coin))
+                        | yK : leN Cy.1 K = true => rewrite yv (tab-le-K {c} {n} {K} i (natSub i coin))
                         | v => imin Ci.1 (iadd Cy.1 1)
                         | vv : v = {Nat} dpRelax c K (dpTab c n K i) i (suc j)
                             => relax-step-code {c} {K} {dpTab c n K i} {i} {j} (cap-small {arr d n es} {amount} F.8) ca Ci.1 Cy.1 xv yv yK
                         | rs' => tset rs (suc i) (vInt v)
                         | nbi : leN (suc i) 4294967296 = true => ltN-to-leN (ltN-trans {i} {2147483648} {4294967296} (small-amount F iA) idp)
-                        | cl : Cells amount rs' (dpRow c n K i (suc j)) => \lam a aA => \case eqN a i \as b, idp : eqN a i = b \with {
-                            | true, e => transport (\lam z => \Sigma (x : Int32) (arr-cell kInt rs' z = vInt x) (x = {Nat} dpRow c n K i (suc j) z))
-                                           (inv (eqN-eq e))
+                        | cl : Cells amount rs' (dpRow c n K i (suc j)) => \lam a aA => cases (eqN a i arg addPath) \with {
+                            | true, e => rewrite (eqN-eq e)
                                            (v, arr-cell-tset-same kInt rs i (vInt v) nbi, vv *> inv (row-same {c} {n} {K} i (suc j)))
                             | false, e => \let Ca => cells a aA
                                           \in (Ca.1, arr-cell-tset-other kInt rs i a (vInt v) (eqN-sym {i} {a} *> e) *> Ca.2,
@@ -573,7 +570,7 @@
 
 \func nextOut {i amount : Nat} (iA : leN i amount = true) (b : Bool) (q : eqN i amount = b)
   : if (not b) (leN (suc i) amount) (eqN (suc i) (suc amount)) = true \elim b
-  | true => transport (\lam z => eqN (suc z) (suc amount) = true) (inv (eqN-eq q)) (eqN-refl {suc amount})
+  | true => rewrite (eqN-eq q) (eqN-refl {suc amount})
   | false => ltN-to-leN (leN-neq-lt iA q)
 
 -- | The end of the inner loop is the end of row `i`: on to the next row.
@@ -588,7 +585,7 @@
           | i1 : iadd i 1 = {Nat} suc i => iinc-small {i} {amount} iA (small-amount F (leN-refl {amount}))
           | cells : Cells amount J.3.1 (dpTab c n K (suc i)) => transport (\lam z => Cells amount J.3.1 (dpRow c n K i z)) (eqN-eq J.2) J.3.3
           | nx : Outer d n es amount (suc i) (not (eqN i amount)) h => (nextOut iA (eqN i amount) idp, (J.3.1, J.3.2, cells))
-     \in ih () h (transport (\lam (z : Nat) => Outer d n es amount z (not (eqN i amount)) h) (inv i1) nx)
+     \in ih () h (rewrite i1 nx)
 
 -- | Row `i` of the outer loop: the inner loop over the coins.
 \func iterOut (d : Int32) (n : Nat) (es : Trie Int32) (amount : Int32) (F : Facts d n es amount) (P : Int32 -> Heap -> \Type)
@@ -603,11 +600,11 @@
           | iA : leN i amount = true => I.1
           | rs => I.2.1
           | H => HD d n es L rs
-          | negNM : isNeg NM = false => small-of (transport (\lam z => ltN z 2147483648 = true) (inv F.3) F.2)
+          | negNM : isNeg NM = false => small-of (rewrite F.3 F.2)
           | more : ilt 0 NM = true
               => transport (\lam b => iltSign false b (ltN 0 NM) = true) (inv negNM) (transport (\lam z => ltN 0 z = true) (inv F.3) F.1)
           | start : Inner d n es amount i 0 (ilt 0 NM) H
-              => transport (\lam b => Inner d n es amount i 0 b H) (inv more)
+              => rewrite more
                    (iA, F.1, (rs, idp, \lam a aA => \let Ca => I.2.3 a aA \in (Ca.1, Ca.2, Ca.3 *> inv (row-start {c} {n} {K} i a))))
           | U => unfold3 f (arr d n es) amount i s again
      \in runs-heap I.2.2
@@ -616,7 +613,7 @@
                (\lam j s' h' again' J ih' => iterIn d n es amount F P f i s again j s' h' again' J ih')
                (\lam j _ h' J => decIn d n es amount F i j h' J)
                (\lam j _ h' J => exitIn d n es amount F P i again ih j h' J)
-               f 0 (ilt 0 NM) () H start (transport (\lam z => ltN z f = true) (inv (natSub-0 {suc n})) enough))
+               f 0 (ilt 0 NM) () H start (rewrite (natSub-0 {suc n}) enough))
 
 \func mOut (amount : Int32) (i : Int32) (more : Bool) : Nat => natSub (suc (suc amount)) i
 
@@ -625,7 +622,7 @@
   : ltN (mOut amount (iadd i 1) (not (ieq i amount))) (mOut amount i true) = true
   => transport (\lam (z : Nat) => ltN (natSub (suc (suc amount)) z) (natSub (suc (suc amount)) i) = true)
        (inv (iinc-small {i} {amount} I.1 (small-amount F (leN-refl {amount}))))
-       (natSub-suc-ltN {suc (suc amount)} {i} (ltN-step (leN-ltN-trans {i} {amount} {suc amount} I.1 (ltN-suc amount))))
+       (natSub-suc-ltN {suc (suc amount)} {i} (ltN-step (leN-ltN-trans I.1 (ltN-suc amount))))
 
 -- | After the outer loop: `dp[amount]` is the DP's answer, and the code returns it or -1.
 \func exitOut (d : Int32) (n : Nat) (es : Trie Int32) (amount : Int32) (F : Facts d n es amount) (f : Nat)
@@ -649,12 +646,11 @@
           | U7 => unfold7 f (arr d n es) amount s
           | U8 => unfold8 f (arr d n es) amount s Ca.1
      \in runs-heap I.2.2
-          (transport (\lam R => Runs P R H) (inv U7.2)
-            (runs-bind rd
-              (transport (\lam R => Runs P R H) (inv U8.2)
+          (rewrite U7.2 (runs-bind rd
+              (rewrite U8.2
                 (if-cases {KM Int32} {\lam m => Runs P m H} (igt Ca.1 amount) {pure (neg32 1)} {U8.1}
                    (\lam q => runs-pure {Int32} {P} {neg32 1} {H}
-                      (answer-none {arr d n es} {amount} F.8 (neg32 1) toZ-minus-one (transport (\lam z => ltN amount z = true) xv (inv g *> q))))
+                      (answer-none {arr d n es} {amount} F.8 (neg32 1) toZ-minus-one (rewriteI xv (inv g *> q))))
                    (\lam q => runs-bind rd (runs-pure {Int32} {P} {Ca.1} {H} (answer-found {arr d n es} {amount} F.8 Ca.1 xv (leN-intro {Ca.1} {amount} (inv g *> q)))))))))
 
 -- The whole run
@@ -667,18 +663,16 @@
   | suc a => (iadd amount 1,
               arr-cell-tset-other kInt (newArrayOf.fill (vInt (iadd amount 1)) 1 (iadd amount 1) leaf) 0 (suc a) (vInt 0) idp
                 *> newArrayOf-cell {kInt} (vInt (iadd amount 1)) (iadd amount 1) (suc a) (in-dp F aA)
-                     (transport (\lam z => leN z 4294967296 = true) (inv F.7) (leN-trans {suc amount} {10001} {4294967296} (leN-suc-suc {amount} {10000} F.6) idp)),
+                     (rewrite F.7 (leN-trans {suc amount} {10001} {4294967296} (leN-suc-suc F.6) idp)),
               F.7)
 
 \func fuelOf (n : Nat) (amount : Int32) : Nat => suc (suc (suc (amount Nat.+ n)))
 
 \func fuel-out (n : Nat) (amount : Int32) : ltN (suc (suc amount)) (fuelOf n amount) = true
-  => ltN-suc-suc {suc amount} {suc (suc (amount Nat.+ n))} (ltN-suc-suc {amount} {suc (amount Nat.+ n)}
-       (leN-ltN-trans {amount} {amount Nat.+ n} {suc (amount Nat.+ n)} (leN-plus-r {amount} {n}) (ltN-suc (amount Nat.+ n))))
+  => unfold fuelOf (ltFromOrder linarith)
 
 \func fuel-in (n : Nat) (amount : Int32) : ltN (suc n) (fuelOf n amount) = true
-  => ltN-suc-suc {n} {suc (suc (amount Nat.+ n))} (ltN-step {n} {suc (amount Nat.+ n)}
-       (leN-ltN-trans {n} {amount Nat.+ n} {suc (amount Nat.+ n)} (leN-plus-l {amount} {n}) (ltN-suc (amount Nat.+ n))))
+  => unfold fuelOf (ltFromOrder linarith)
 
 -- | The run, for any fuel above both loops' trip counts. The fuel is kept a variable: with a
 -- concrete `suc (suc ...)`, Arend unfolds the loops when it compares the code.
@@ -694,11 +688,11 @@
           | rs0 => tset FT 1 (vInt 0)
           | H => HD d n es L rs0
           | negL : isNeg L = false
-              => small-of (transport (\lam z => ltN z 2147483648 = true) (inv F.7)
-                   (leN-ltN-trans {suc amount} {10001} {2147483648} (leN-suc-suc {amount} {10000} F.6) idp))
-          | L0 : ltN 0 L = true => transport (\lam z => ltN 0 z = true) (inv F.7) idp
+              => small-of (rewrite F.7
+                   (leN-ltN-trans {suc amount} {10001} {2147483648} (leN-suc-suc F.6) idp))
+          | L0 : ltN 0 L = true => rewrite F.7 idp
           | start : Outer d n es amount 0 (ile 0 amount) H
-              => transport (\lam b => Outer d n es amount 0 b H) (inv (ile-small {0} {amount} idp F.5 *> leN-0 {amount}))
+              => rewrite (ile-small {0} {amount} idp F.5 *> leN-0 {amount})
                    (leN-0 {amount}, (rs0, idp, \lam a aA => cells0 F a aA))
           | thawed : thaw cInt kInt xs emptyHeap = ok 0 (heap 1 (branch (just (forceObj O)) leaf leaf)) => idp
      \in runs-seq {Ref} {Int32} {P} {thaw cInt kInt xs} {(unfold0 f xs amount).1} {emptyHeap} {0}
@@ -711,7 +705,7 @@
                   (\lam i s h again I ih => iterOut d n es amount F P f eIn i s h again I ih)
                   (\lam i _ h I => decOut d n es amount F i h I)
                   (\lam i s h I => exitOut d n es amount F f i s h I)
-                  f 0 (ile 0 amount) () H start (transport (\lam z => ltN z f = true) (inv (natSub-0 {suc (suc amount)})) eOut))))
+                  f 0 (ile 0 amount) () H start (rewrite (natSub-0 {suc (suc amount)}) eOut))))
 
 -- | The statement for any fuel above both loops' trip counts. The fuel stays a variable here, and
 -- results are taken apart by pattern matching: with a concrete fuel, or by projecting a run's

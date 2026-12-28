@@ -226,15 +226,19 @@ private fun runArend(
     )
     if (proofModules.isEmpty()) return true
 
-    // Only the proofs of problems translated in this run: the others import modules that may be missing.
-    println("Typechecking ${proofs.path} (${proofModules.joinToString()})...")
-    val checked = arend(cli, "-L", repoRoot.path, "-L", library.parentFile.path, proofs.path, *proofModules.toTypedArray())
+    // Ask for shared proof modules explicitly so Arend reports their open goals, too.
+    // Other problems' proofs may import modules missing from a selected run.
+    val sharedProofs = File(proofs, "src").listFiles().orEmpty()
+        .filter { it.isFile && it.extension == "ard" }.map { it.nameWithoutExtension }.sorted()
+    val modules = sharedProofs + proofModules
+    println("Typechecking ${proofs.path} (${modules.joinToString()})...")
+    val checked = arend(cli, "-L", repoRoot.path, "-L", library.parentFile.path, proofs.path, *modules.toTypedArray())
     if (!checked.ok || checked.goals > 0) {
         println(checked.headline("Arend reported ${checked.errors} error(s) and ${checked.goals} goal(s) in the proofs (check with: $proofsCommand):"))
         checked.printFrom("[ERROR]", "[GOAL]")
         return false
     }
-    println("Arend: ${proofModules.size} proof module(s) check, without goals")
+    println("Arend: ${modules.size} proof module(s) check, without goals")
     if (checks == null) return true
     val checked2 = arend(cli, "-L", repoRoot.path, "-L", library.parentFile.path, checks.path)
     if (!checked2.ok || checked2.goals > 0) {

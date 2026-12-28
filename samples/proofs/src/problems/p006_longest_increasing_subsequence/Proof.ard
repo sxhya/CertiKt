@@ -16,6 +16,9 @@
 -- outer iterations, and of `wantI` (the same with `best` at `i`) in the inner loop. All values are at
 -- most `alen nums <= 2500`, so `maxOf(dp[i], 1 + dp[j])` computes `natMax` (`best-code`), and
 -- `dp.max()` returns `lisMax xs` (`arrMax-at`).
+\import Meta (cases)
+\import Paths.Meta (rewrite, rewriteI)
+\import ProofOrder
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -62,7 +65,7 @@
   => if-cases {_} {\lam z => leN cur z = true} c (\lam _ => natMax-ge-l {cur} {suc v}) (\lam _ => leN-refl {cur})
 
 \func bestStep-ge-new {c : Bool} {cur v : Nat} (q : c = true) : leN (suc v) (bestStep c cur v) = true
-  => transport (\lam d => leN (suc v) (bestStep d cur v) = true) (inv q) (natMax-ge-r {cur} {suc v})
+  => rewrite q (natMax-ge-r {cur} {suc v})
 
 -- | `best` reads `t` only above `i` and below `j`.
 \func best-ext (xs : Arr Int32) {t t' : Nat -> Nat} (i j : Nat)
@@ -81,8 +84,7 @@
 -- | Before any index above `i`, `best` is 1: the inner loop starts with `dp[i] = 1`.
 \func best-low (xs : Arr Int32) (t : Nat -> Nat) (i j : Nat) (p : leN j (suc i) = true) : best xs t i j = 1 \elim j
   | 0 => idp
-  | suc j => transport (\lam c => bestStep (c and ilt (nth xs i) (nth xs j)) (best xs t i j) (t j) = 1)
-               (inv (leN-elim {j} {i} p)) (best-low xs t i j (leN-step {j} {i} p))
+  | suc j => rewrite (leN-elim {j} {i} p) (best-low xs t i j (leN-step p))
 
 \func best-start (xs : Arr Int32) (t : Nat -> Nat) (i : Nat) : best xs t i (suc i) = 1
   => best-low xs t i (suc i) (leN-refl {suc i})
@@ -90,8 +92,7 @@
 -- | One iteration of the inner loop, at `j > i`.
 \func best-step (xs : Arr Int32) (t : Nat -> Nat) {i j : Nat} (p : ltN i j = true)
   : best xs t i (suc j) = bestStep (ilt (nth xs i) (nth xs j)) (best xs t i j) (t j)
-  => transport (\lam c => bestStep (c and ilt (nth xs i) (nth xs j)) (best xs t i j) (t j)
-                          = bestStep (ilt (nth xs i) (nth xs j)) (best xs t i j) (t j)) (inv p) idp
+  => rewrite p idp
 
 \func best-ge1 (xs : Arr Int32) (t : Nat -> Nat) (i j : Nat) : leN 1 (best xs t i j) = true \elim j
   | 0 => idp
@@ -100,10 +101,10 @@
 -- | Every larger element above `i` counts.
 \func best-ge (xs : Arr Int32) (t : Nat -> Nat) {i j' : Nat} (ij : ltN i j' = true) (c : ilt (nth xs i) (nth xs j') = true)
   (j : Nat) (jj : ltN j' j = true) : leN (suc (t j')) (best xs t i j) = true \elim j
-  | 0 => absurd (false/=true (inv (ltN-0-right {j'}) *> jj))
+  | 0 => ltN-zero-elim {j'} jj
   | suc j => ltN-cases j' j
       (\lam lt => leN-trans (best-ge xs t ij c j lt) bestStep-ge-cur)
-      (\lam ge => transport (\lam z => leN (suc (t j')) (best xs t i (suc z)) = true) (leN-antisym {j'} {j} (ltN-to-leN jj) ge)
+      (\lam ge => transport (\lam z => leN (suc (t j')) (best xs t i (suc z)) = true) (leN-antisym (ltN-to-leN jj) ge)
                     (transport (\lam z => leN (suc (t j')) z = true) (inv (best-step xs t ij)) (bestStep-ge-new c)))
 
 -- | `best` is 1 or attained at some larger element.
@@ -121,12 +122,12 @@
                   | inr (j', p1, p2, p3, e1) => inr (j', p1, ltN-step p2, p3, e *> e1)
                 }
     \in \case ltN i j and ilt (nth xs i) (nth xs j) \as c, idp : (ltN i j and ilt (nth xs i) (nth xs j)) = c \with {
-      | false, q => keep (transport (\lam d => bestStep d (best xs t i j) (t j) = best xs t i j) (inv q) idp)
+      | false, q => keep (rewrite q idp)
       | true, q =>
         \let | cs => and-true q
              | e0 : best xs t i (suc j) = natMax (best xs t i j) (suc (t j))
-                 => transport (\lam d => bestStep d (best xs t i j) (t j) = natMax (best xs t i j) (suc (t j))) (inv q) idp
-        \in \case ltN (best xs t i j) (suc (t j)) \as l, idp : ltN (best xs t i j) (suc (t j)) = l \with {
+                 => rewrite q idp
+        \in cases (ltN (best xs t i j) (suc (t j)) arg addPath) \with {
           | true, r => inr (j, cs.1, ltN-suc j, cs.2,
                             e0 *> transport (\lam d => if d (suc (t j)) (best xs t i j) = suc (t j)) (inv r) idp)
           | false, r => keep (e0 *> transport (\lam d => if d (suc (t j)) (best xs t i j) = best xs t i j) (inv r) idp)
@@ -164,7 +165,7 @@
   => \let | n => alen xs
           | d => natSub n (suc i)
           | e : natSub n i = suc d => natSub-suc-r lt
-     \in lisF-stable xs (natSub n i) (suc d) i (leN-refl {natSub n i}) (transport (\lam z => leN (natSub n i) z = true) e (leN-refl {natSub n i}))
+     \in lisF-stable xs (natSub n i) (suc d) i (leN-refl {natSub n i}) (rewriteI e (leN-refl {natSub n i}))
          *> best-ext xs i n (\lam j ij jn =>
               lisF-stable xs d (natSub n j) j
                 (ltN-leN-pred (natSub-ltN-mono-r ij jn) (transport (\lam z => leN z (suc d) = true) (inv e) (leN-refl {suc d})))
@@ -189,7 +190,7 @@
 -- | A larger element above `i` extends the subsequences that start there.
 \func lis-step (xs : Arr Int32) {i j : Nat} (ij : ltN i j = true) (jn : ltN j (alen xs) = true) (c : ilt (nth xs i) (nth xs j) = true)
   : leN (suc (lis xs j)) (lis xs i) = true
-  => transport (\lam z => leN (suc (lis xs j)) z = true) (inv (lis-eq xs (ltN-trans ij jn))) (best-ge xs (lis xs) ij c (alen xs) jn)
+  => rewrite (lis-eq xs (ltN-trans ij jn)) (best-ge xs (lis xs) ij c (alen xs) jn)
 
 -- The answer
 
@@ -226,32 +227,32 @@
   | suc f => \case best-cases nums (lis nums) i (alen nums) \with {
     | inl e =>
       \let single : IncreasingSubsequence nums 1 (\lam _ => i)
-            => (\lam _ _ => lt, \lam t q => absurd (false/=true (inv (ltN-0-right {t}) *> q)),
-                \lam t q => absurd (false/=true (inv (ltN-0-right {t}) *> q)))
-      \in (\lam _ => i, transport (\lam k => IncreasingSubsequence nums k (\lam _ => i)) (inv (lis-eq nums lt *> e)) single, idp)
+            => (\lam _ _ => lt, \lam t q => ltN-zero-elim {t} q,
+                \lam t q => ltN-zero-elim {t} q)
+      \in (\lam _ => i, rewrite (lis-eq nums lt *> e) single, idp)
     | inr (j, ij, jn, c, e) =>
       \let | w => lis-witness nums f j (ltN-leN-pred (natSub-ltN-mono-r ij jn) fi) jn
-           | i-lt : ltN i (w.1 0) = true => transport (\lam z => ltN i z = true) (inv w.3) ij
+           | i-lt : ltN i (w.1 0) = true => rewrite w.3 ij
            | v-lt : (toZ (nth nums i) <Z toZ (nth nums (w.1 0))) = true
-               => transport (\lam z => (toZ (nth nums i) <Z toZ (nth nums z)) = true) (inv w.3) (inv (ilt-toZ (nth nums i) (nth nums j)) *> c)
+               => rewrite w.3 (inv (ilt-toZ (nth nums i) (nth nums j)) *> c)
       \in (seqCons i w.1,
-           transport (\lam k => IncreasingSubsequence nums k (seqCons i w.1)) (inv (lis-eq nums lt *> e)) (incSub-cons nums w.2 lt i-lt v-lt),
+           rewrite (lis-eq nums lt *> e) (incSub-cons nums w.2 lt i-lt v-lt),
            idp)
   }
 
 -- | `lisMax nums` is the answer problem.md asks for.
 \func answer (nums : Arr Int32) (inp : Input nums) (result : Int32) (val : toZ result = pos (lisMax nums)) : Answer nums result
   => \let | n => alen nums
-          | am => maxBelow-arg (lis nums) n (leN-to-ltN {0} {n} inp.1)
+          | am => maxBelow-arg (lis nums) n (leN-to-ltN inp.1)
           | w => lis-witness nums (natSub n am.1) am.1 (leN-refl {natSub n am.1}) am.2
-     \in (\lam k idx S => transport (\lam z => (pos k <=Z z) = true) (inv val) (pos-le-intro (lis-upper nums k S)),
+     \in (\lam k idx S => rewrite val (pos-le-intro (lis-upper nums k S)),
           (lis nums am.1, w.1, w.2, pmap pos (inv am.3) *> inv val))
 
 -- Facts for the code's loops
 
 -- | Every value the code stores is at most `alen xs - i` for some `i`, so below 2^31.
 \func dist-small (xs : Arr Int32) (inp : Input xs) (i : Nat) : ltN (natSub (alen xs) i) 2147483648 = true
-  => leN-ltN-trans {natSub (alen xs) i} {2500} {2147483648} (leN-trans (natSub-le {alen xs} {i}) inp.2) idp
+  => leN-ltN-trans {natSub (alen xs) i} {2500} {2147483648} (leN-trans natSub-le inp.2) idp
 
 -- | The inner loop's update `dp[i] = maxOf(dp[i], 1 + dp[j])`, when `nums[i] < nums[j]`, on the `Int32`s
 -- `x` and `y` that `dp[i]` and `dp[j]` hold.
@@ -260,8 +261,8 @@
   : imax x (iadd 1 y) = {Nat} best xs (lis xs) i (suc j)
   => \let | n => alen xs
           | B => natSub n i
-          | xb : leN x B = true => transport (\lam (z : Nat) => leN z B = true) (inv hx) (best-lis-bound xs (ltN-trans ij jn) (leN-of-ltN jn))
-          | yb : leN (suc y) B = true => transport (\lam (z : Nat) => leN (suc z) B = true) (inv hy) (ltN-to-leN (leN-ltN-trans (lis-bound xs jn) (natSub-ltN-mono-r ij jn)))
+          | xb : leN x B = true => rewrite hx (best-lis-bound xs (ltN-trans ij jn) (leN-of-ltN jn))
+          | yb : leN (suc y) B = true => rewrite hy (ltN-to-leN (leN-ltN-trans (lis-bound xs jn) (natSub-ltN-mono-r ij jn)))
      \in imax-inc xb yb (dist-small xs inp i)
          *> pmap2 natMax hx (pmap suc hy)
          *> transport (\lam d => natMax (best xs (lis xs) i j) (suc (lis xs j)) = bestStep d (best xs (lis xs) i j) (lis xs j)) (inv c) idp
@@ -270,10 +271,10 @@
 -- | The inner loop's iteration when `nums[i] >= nums[j]` leaves `dp[i]`.
 \func best-skip (xs : Arr Int32) (t : Nat -> Nat) {i j : Nat} (ij : ltN i j = true) (c : ilt (nth xs i) (nth xs j) = false)
   : best xs t i (suc j) = best xs t i j
-  => best-step xs t ij *> transport (\lam d => bestStep d (best xs t i j) (t j) = best xs t i j) (inv c) idp
+  => best-step xs t ij *> rewrite c idp
 
 \func lisMax-bound (xs : Arr Int32) : leN (lisMax xs) (alen xs) = true
-  => maxBelow-le (lis xs) (alen xs) (\lam j q => leN-trans (lis-bound xs q) (natSub-le {alen xs} {j}))
+  => maxBelow-le (lis xs) (alen xs) (\lam j q => leN-trans (lis-bound xs q) natSub-le)
 
 -- | `answer` for a result whose value is `lisMax nums`.
 \func answer-nat (nums : Arr Int32) (inp : Input nums) (result : Int32) (val : result = {Nat} lisMax nums) : Answer nums result
@@ -321,7 +322,7 @@
 \func facts (d : Int32) (n : Nat) (es : Trie Int32) (inp : Input (arr d n es)) : Facts d n es
   => \let | nB : ltN n 2147483648 = true => leN-ltN-trans {n} {2500} {2147483648} inp.2 idp
           | nm : n Nat.mod 4294967296 = {Nat} n => mod-small {n} {4294967296} (ltN-trans {n} {2147483648} {4294967296} nB idp)
-     \in (leN-to-ltN {0} {n} inp.1, nB, nm,
+     \in (leN-to-ltN inp.1, nB, nm,
           \lam i lt => thaw-cell cInt kInt d n es i lt (leN-trans {n} {2147483648} {4294967296} (leN-of-ltN nB) idp) (sameVal-int d))
 
 -- | A number at most `n` fits in an `Int32`.
@@ -347,7 +348,7 @@
 
 -- | The inner loop at `i` starts from the outer loop's `dp`, with `dp[i] = 1`.
 \func wantI-start (xs : Arr Int32) (i j : Nat) : wantI xs i 1 j = wantO xs (suc i) j
-  => \case ltN j i \as b, idp : ltN j i = b \with {
+  => cases (ltN j i arg addPath) \with {
     | true, q => if-then {Nat} {ltN j i} {1} {if (eqN j i) 1 (lis xs j)} q *> inv (if-then {Nat} {ltN j (suc i)} {1} {lis xs j} (ltN-step q))
     | false, q => if-else {Nat} {ltN j i} {1} {if (eqN j i) 1 (lis xs j)} q *> (\case eqN j i \as e, idp : eqN j i = e \with {
       | true, r => if-then {Nat} {eqN j i} {1} {lis xs j} r
@@ -358,7 +359,7 @@
 
 -- | The inner loop at `i` ends with the outer loop's `dp` with `i` indices left.
 \func wantI-end (xs : Arr Int32) (i j : Nat) : wantI xs i (lis xs i) j = wantO xs i j
-  => \case ltN j i \as b, idp : ltN j i = b \with {
+  => cases (ltN j i arg addPath) \with {
     | true, q => if-then {Nat} {ltN j i} {1} {if (eqN j i) (lis xs i) (lis xs j)} q *> inv (if-then {Nat} {ltN j i} {1} {lis xs j} q)
     | false, q => if-else {Nat} {ltN j i} {1} {if (eqN j i) (lis xs i) (lis xs j)} q *> (\case eqN j i \as e, idp : eqN j i = e \with {
       | true, r => if-then {Nat} {eqN j i} {lis xs i} {lis xs j} r *> pmap (lis xs) (inv (eqN-eq r)) *> inv (if-else {Nat} {ltN j i} {1} {lis xs j} q)
@@ -380,7 +381,7 @@
   => \case ltN (suc i) n \as b, idp : ltN (suc i) n = b \with {
     | true, q => transport (\lam c => if c c (eqN (suc i) n) = true) (inv q) idp
     | false, q => transport (\lam c => if c c (eqN (suc i) n) = true) (inv q)
-        (transport (\lam z => eqN (suc i) z = true) (leN-antisym {suc i} {n} (ltN-to-leN lt) (leN-intro q)) (eqN-refl {suc i}))
+        (transport (\lam z => eqN (suc i) z = true) (leN-antisym (ltN-to-leN lt) (leN-intro q)) (eqN-refl {suc i}))
   }
 
 -- The invariants
@@ -396,7 +397,7 @@
 \func mI (n : Nat) (j : Int32) (more : Bool) : Nat => natSub (suc n) j
 
 \func decO (i : Int32) : ltN (mO (iadd i (neg32 1)) (not (ieq i 0))) (mO i true) = true
-  => transport (\lam (z : Nat) => ltN z (suc i) = true) (inv downTo-left-next) (ltN-suc i)
+  => rewrite downTo-left-next (ltN-suc i)
 
 \func decI {n : Nat} (nB : ltN n 2147483648 = true) (j : Int32) (jn : ltN j n = true)
   : ltN (mI n (iadd j 1) (not (ieq j (isub (mod32 n) 1)))) (mI n j true) = true
@@ -420,19 +421,19 @@
           | H => heap2 (O0 d n es) (oArr kInt (mod32 n) rs)
           | c => best xs (lis xs) i j
           | c' => best xs (lis xs) i (suc j)
-          | iM : ltN i (mod32 n) = true => transport (\lam (z : Nat) => ltN i z = true) (inv F.3) iN
-          | jM : ltN j (mod32 n) = true => transport (\lam (z : Nat) => ltN j z = true) (inv F.3) jn
+          | iM : ltN i (mod32 n) = true => rewrite F.3 iN
+          | jM : ltN j (mod32 n) = true => rewrite F.3 jn
           | j1 : iadd j 1 = {Nat} suc j => iinc-small {j} {n} (leN-of-ltN jn) F.2
           | lastV : isub (mod32 n) 1 = {Nat} natPred n
-              => isub-small {mod32 n} {1} (transport (\lam (z : Nat) => leN 1 z = true) (inv F.3) (ltN-to-leN F.1))
+              => isub-small {mod32 n} {1} (rewrite F.3 (ltN-to-leN F.1))
                  *> pmap (\lam z => natSub z 1) F.3 *> natSub-1 {n}
           | mk (h' : Heap) (C' : CellsI d n es i c' h') : InvI d n es i (iadd j 1) (not (ieq j (isub (mod32 n) 1))) () h'
               => transport (\lam (z : Nat) => InvI d n es i (iadd j 1) (not (eqN j z)) () h') (inv lastV)
                    (transport (\lam (z : Nat) => InvI d n es i z (not (eqN j (natPred n))) () h') (inv j1)
                       (ltN-step ij, until-bound-next jn (eqN j (natPred n)) idp, C'))
-          | cB : leN c n = true => leN-trans (best-lis-bound xs iN (leN-of-ltN jn)) (natSub-le {n} {i})
-          | lB : leN (lis xs j) n = true => leN-trans (lis-bound xs jn) (natSub-le {n} {j})
-          | c'B : leN c' n = true => leN-trans (best-lis-bound xs iN (ltN-to-leN jn)) (natSub-le {n} {i})
+          | cB : leN c n = true => leN-trans (best-lis-bound xs iN (leN-of-ltN jn)) natSub-le
+          | lB : leN (lis xs j) n = true => leN-trans (lis-bound xs jn) natSub-le
+          | c'B : leN c' n = true => leN-trans (best-lis-bound xs iN (ltN-to-leN jn)) natSub-le
           | cell-i : arr-cell kInt rs i = vInt (mod32 c) => C.3 i iN *> pmap (\lam z => vInt (mod32 z)) (wantI-here xs i c)
           | cell-j : arr-cell kInt rs j = vInt (mod32 (lis xs j)) => C.3 j jn *> pmap (\lam z => vInt (mod32 z)) (wantI-above xs c ij)
           | v => imax (mod32 c) (iadd 1 (mod32 (lis xs j)))
@@ -440,12 +441,11 @@
           | nb : leN (suc i) 4294967296 = true => ltN-to-leN (fits d n es F (leN-of-ltN iN))
           | upd (q : ilt (nth xs i) (nth xs j) = true) : CellsI d n es i c' (heap2 (O0 d n es) (oArr kInt (mod32 n) rs'))
               => \let vv : v = mod32 c' => fin-eqN {4294967296} {v} {mod32 c'}
-                                          (transport (\lam (z : Nat) => eqN v z = true)
-                                             (best-code xs inp ij jn (mod32-small (fits d n es F cB)) (mod32-small (fits d n es F lB)) q
+                                          (rewriteI (best-code xs inp ij jn (mod32-small (fits d n es F cB)) (mod32-small (fits d n es F lB)) q
                                                 *> inv (mod32-small (fits d n es F c'B)))
                                              (eqN-refl {v}))
-                 \in (rs', idp, \lam j' q' => \case eqN j' i \as b, idp : eqN j' i = b \with {
-                       | true, e => transport (\lam z => arr-cell kInt rs' z = vInt (mod32 (wantI xs i c' z))) (inv (eqN-eq e))
+                 \in (rs', idp, \lam j' q' => cases (eqN j' i arg addPath) \with {
+                       | true, e => rewrite (eqN-eq e)
                                       (arr-cell-tset-same kInt rs i (vInt v) nb *> pmap vInt vv *> pmap (\lam z => vInt (mod32 z)) (inv (wantI-here xs i c')))
                        | false, e => arr-cell-tset-other kInt rs i j' (vInt v) (eqN-sym *> e) *> C.3 j' q'
                                        *> pmap (\lam z => vInt (mod32 z)) (wantI-other xs c c' e)
@@ -455,7 +455,7 @@
      \in runs-heap C.2
           (runs-bind (arrGet-at {Int32} {cInt} {0} {i} {H} idp iN (pmap decInt (F.4 i iN)))
             (runs-bind (arrGet-at {Int32} {cInt} {0} {j} {H} idp jn (pmap decInt (F.4 j jn)))
-              (\case ilt (nth xs i) (nth xs j) \as b, idp : ilt (nth xs i) (nth xs j) = b \with {
+              (cases (ilt (nth xs i) (nth xs j) arg addPath) \with {
                 | true, q => runs-if-true q
                     (runs-bind (arrGet-at {Int32} {cInt} {1} {i} {H} idp iM (pmap decInt cell-i))
                       (runs-bind (arrGet-at {Int32} {cInt} {1} {j} {H} idp jM (pmap decInt cell-j))
@@ -473,7 +473,7 @@
           | e : best xs (lis xs) i j = lis xs i => pmap (best xs (lis xs) i) jN *> inv (lis-eq xs iN)
           | C : CellsO d n es i h
               => (I.3.1, I.3.2, \lam j' q => I.3.3 j' q *> pmap (\lam z => vInt (mod32 z)) (pmap (\lam c => wantI xs i c j') e *> wantI-end xs i j'))
-     \in ih () h (downTo-bound-next i iN, transport (\lam (z : Nat) => CellsO d n es z h) (inv downTo-left-next) C)
+     \in ih () h (downTo-bound-next i iN, rewrite downTo-left-next C)
 
 -- The outer loop
 
@@ -488,8 +488,8 @@
           | H => heap2 (O0 d n es) (oArr kInt (mod32 n) C.1)
           | i1 : iadd i 1 = {Nat} suc i => iinc-small {i} {n} (leN-of-ltN iN) F.2
           | moreEq : ilt (iadd i 1) (mod32 n) = ltN (suc i) n
-              => ilt-small' {iadd i 1} {mod32 n} {n} (transport (\lam (z : Nat) => leN z n = true) (inv i1) (ltN-to-leN iN))
-                   (transport (\lam (z : Nat) => leN z n = true) (inv F.3) (leN-refl {n})) F.2
+              => ilt-small' {iadd i 1} {mod32 n} {n} (rewrite i1 (ltN-to-leN iN))
+                   (rewrite F.3 (leN-refl {n})) F.2
                  *> pmap2 (\lam (a b : Nat) => ltN a b) i1 F.3
           | st0 : InvI d n es i (suc i) (ltN (suc i) n) () H
               => (ltN-suc i, startI iN,
@@ -499,9 +499,9 @@
               => transport (\lam (z : Nat) => InvI d n es i z (ilt (iadd i 1) (mod32 n)) () H) (inv i1)
                    (transport (\lam b => InvI d n es i (suc i) b () H) (inv moreEq) st0)
           | enough : ltN (mI n (iadd i 1) (ilt (iadd i 1) (mod32 n))) f = true
-              => transport (\lam (z : Nat) => ltN (natSub (suc n) z) f = true) (inv i1) (leN-ltN-trans (natSub-le {n} {i}) fn)
+              => transport (\lam (z : Nat) => ltN (natSub (suc n) z) f = true) (inv i1) (leN-ltN-trans natSub-le fn)
           | U => unfold2 f xs 0 1 i s again
-     \in runs-heap C.2 (transport (\lam R => Runs P R H) (inv U.2)
+     \in runs-heap C.2 (rewrite U.2
            (forK-runs {\Sigma} {Int32} (\lam j more s' h' => InvI d n es i j more s' h') P (mI n) {isub (mod32 n) 1} {1} {U.1} {\lam _ => again ()}
               (\lam j s' h' again' I' ih' => iterI d n es inp F P f i s again j s' h' again' I' ih')
               (\lam j s' h' I' => decI F.2 j I'.2)
@@ -524,10 +524,10 @@
           | H' => heap2 (O0 d n es) (oArr kInt (suc m) C.1)
           | hq : heap2 (O0 d n es) (oArr kInt (mod32 n) C.1) = H' => pmap (\lam (z : Nat) => heap2 (O0 d n es) (oArr kInt z C.1)) (F.3 *> nS)
           | A => arrMax-at {1} {H'} {m} {C.1} idp (lis xs) F.2
-                   (\lam j q => C.3 j (transport (\lam z => ltN j z = true) (inv nS) q)
+                   (\lam j q => C.3 j (rewrite nS q)
                                   *> pmap (\lam z => vInt (mod32 z)) (if-else {Nat} {ltN j 0} {1} {lis xs j} (ltN-0-right {j})))
-                   (\lam j q => \let jn : ltN j n = true => transport (\lam z => ltN j z = true) (inv nS) q
-                               \in leN-trans (lis-bound xs jn) (natSub-le {n} {j}))
+                   (\lam j q => \let jn : ltN j n = true => rewrite nS q
+                               \in leN-trans (lis-bound xs jn) natSub-le)
      \in \case A \with {
        | (x, e, v) => runs-heap {Int32} {Post xs} {(unfold1 f xs).2 0 1 s} {h} {H'} (C.2 *> hq)
            (runs-bind {Int32} {Int32} {Post xs} {arrMax 1 H'} {\lam t => pure {Int32} t} {x} {H'} e
@@ -543,37 +543,35 @@
           | H1 => heap 1 (branch (just O) leaf leaf)
           | FILL => newArrayOf.fill (vInt 1) 1 (mod32 n) leaf
           | H2 => heap2 O (oArr kInt (mod32 n) FILL)
-          | negNM : isNeg (mod32 n) = false => small-of (transport (\lam (z : Nat) => ltN z 2147483648 = true) (inv F.3) F.2)
+          | negNM : isNeg (mod32 n) = false => small-of (rewrite F.3 F.2)
           | empty : ieq (mod32 n) 0 = false => transport (\lam (z : Nat) => eqN z 0 = false) (inv F.3) (eqN-sym {n} {0} *> eqN-ltN {0} {n} F.1)
           | first => isub (mod32 n) 1
           | firstV : first = {Nat} natPred n
-              => isub-small {mod32 n} {1} (transport (\lam (z : Nat) => leN 1 z = true) (inv F.3) (ltN-to-leN F.1))
+              => isub-small {mod32 n} {1} (rewrite F.3 (ltN-to-leN F.1))
                  *> pmap (\lam z => natSub z 1) F.3 *> natSub-1 {n}
           | small : isNeg first = false
-              => small-of (transport (\lam (z : Nat) => ltN z 2147483648 = true) (inv firstV) (leN-ltN-trans (natPred-le {n}) F.2))
+              => small-of (rewrite firstV (leN-ltN-trans (natPred-le {n}) F.2))
           | more : ige first 0 = true => transport (\lam c => not (iltSign c false (ltN first 0)) = true) (inv small) (pmap not (ltN-0-right {first}))
           | sucFirst : suc first = {Nat} n => pmap suc firstV *> suc-natPred-pos F.1
           | mb : leN (mod32 n) 4294967296 = true
-              => transport (\lam (z : Nat) => leN z 4294967296 = true) (inv F.3) (leN-of-ltN (fits d n es F (leN-refl {n})))
+              => rewrite F.3 (leN-of-ltN (fits d n es F (leN-refl {n})))
           | cells0 : CellsO d n es n H2
-              => (FILL, idp, \lam j q => newArrayOf-cell {kInt} (vInt 1) (mod32 n) j (transport (\lam (z : Nat) => ltN j z = true) (inv F.3) q) mb
+              => (FILL, idp, \lam j q => newArrayOf-cell {kInt} (vInt 1) (mod32 n) j (rewrite F.3 q) mb
                                            *> pmap (\lam z => vInt (mod32 z)) (inv (if-then {Nat} {ltN j n} {1} {lis xs j} q)))
           | start : InvO d n es first (ige first 0) () H2
-              => transport (\lam c => InvO d n es first c () H2) (inv more)
-                   (transport (\lam (z : Nat) => ltN z n = true) (inv firstV) (natPred-lt F.1),
-                    transport (\lam (z : Nat) => CellsO d n es z H2) (inv sucFirst) cells0)
+              => rewrite more (rewrite firstV (natPred-lt F.1),
+                    rewrite sucFirst cells0)
           | enough : ltN (mO first (ige first 0)) f = true
-              => transport (\lam c => ltN (mO first c) f = true) (inv more) (transport (\lam (z : Nat) => ltN z f = true) (inv sucFirst) (ltN-suc n))
+              => rewrite (more, sucFirst) (ltN-suc n)
           | thawed : thaw cInt kInt xs emptyHeap = ok 0 (heap 1 (branch (just (forceObj O)) leaf leaf)) => idp
           | E => unfoldE f xs
           | U => unfold1 f xs
      \in runs-seq {_} {_} {_} {thaw cInt kInt xs} {(unfold0 f xs).1} {emptyHeap} thawed
            (pmap (\lam o => heap 1 (branch (just o) leaf leaf)) (forceObj-arr kInt n (NS d n es)))
-           (transport (\lam R => Runs (Post xs) R H1) (inv (E.2 0))
+           (rewrite (E.2 0)
              (runs-seq {_} {_} {_} {arrIsEmpty 0} {\lam t => if t (pure {Int32} 0) (E.1 0)} {H1} idp idp
                (runs-if-false empty
-                 (transport (\lam R => Runs (Post xs) R H1) (inv (U.3 0))
-                   (runs-bind (newArrayOf-heap2 {kInt} {O} {mod32 n} {vInt 1} negNM)
+                 (rewrite (U.3 0) (runs-bind (newArrayOf-heap2 {kInt} {O} {mod32 n} {vInt 1} negNM)
                      (forK-runs {\Sigma} {Int32} (\lam i more s h => InvO d n es i more s h) (Post xs) mO
                         {0} {neg32 1} {U.1 0 1} {U.2 0 1}
                         (\lam i s h again I ih => iterO d n es inp F (Post xs) f (ltN-suc n) i s h again I ih)

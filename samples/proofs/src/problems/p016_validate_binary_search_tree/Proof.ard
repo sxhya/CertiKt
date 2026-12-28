@@ -13,6 +13,9 @@
 --    reasoning about trees, using transitivity of `<`);
 -- 3. every call is on a smaller tree, so both functions return;
 -- 4. the statement: `isValidBST` returns, and by its contract the answer.
+\import Logic.Meta (contradiction)
+\import Meta (cases)
+\import Paths.Meta (rewrite)
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -25,7 +28,7 @@
 
 \func is-nothing {A : \Type} {m : Maybe A} (c : isNothing m = true) : m = nothing \elim m
   | nothing => idp
-  | just _ => absurd (false/=true c)
+  | just _ => contradiction
 
 -- | `bstIn` at a node, by its fields.
 \func bstIn-node (lo hi : Maybe Int32) (n : TreeNode)
@@ -43,36 +46,31 @@
 -- | The outcome of the bound checks `left != null && v <= left` and `right != null && v >= right`.
 \func lo-none {lo : Maybe Int32} {v : Int32} (c : not (isNothing lo) = false) : above lo v = true \elim lo
   | nothing => idp
-  | just b => absurd (false/=true (inv c))
+  | just b => contradiction
 
 \func lo-ok {lo : Maybe Int32} {b v : Int32} (q : lo = just b) (c : ile v b = false) : above lo v = true
-  => transport (\lam m => above m v = true) (inv q) (not-false c)
+  => rewrite q (not-false c)
 
 \func lo-bad {lo : Maybe Int32} {b v : Int32} (q : lo = just b) (c : ile v b = true) : above lo v = false
-  => transport (\lam m => above m v = false) (inv q) (not-true c)
+  => rewrite q (not-true c)
 
 \func hi-none {hi : Maybe Int32} {v : Int32} (c : not (isNothing hi) = false) : below hi v = true \elim hi
   | nothing => idp
-  | just c' => absurd (false/=true (inv c))
+  | just c' => contradiction
 
 \func hi-ok {hi : Maybe Int32} {c v : Int32} (q : hi = just c) (w : ige v c = false) : below hi v = true
-  => transport (\lam m => below m v = true) (inv q) (not-false w)
+  => rewrite q (not-false w)
 
 \func hi-bad {hi : Maybe Int32} {c v : Int32} (q : hi = just c) (w : ige v c = true) : below hi v = false
-  => transport (\lam m => below m v = false) (inv q) (not-true w)
+  => rewrite q (not-true w)
 
 \func first-false {x : Bool} (w : Bool) (px : x = false) : x and w = false
-  => transport (\lam z => z and w = false) (inv px) idp
+  => rewrite px idp
 
-\func second-false {x y : Bool} (w : Bool) (py : y = false) : x and (y and w) = false \elim x
-  | true => transport (\lam z => z and w = false) (inv py) idp
-  | false => idp
+\func second-false {x y : Bool} (w : Bool) (py : y = false) : x and (y and w) = false => rewrite py (cases x idp)
 
 -- | With both bounds respected, the node's result is that of its subtrees.
-\func and3 {x y z : Bool} (w : Bool) (px : x = true) (py : y = true) : x and (y and (z and w)) = z and w \elim x, y
-  | true, true => idp
-  | false, _ => absurd (false/=true px)
-  | true, false => absurd (false/=true py)
+\func and3 {x y z : Bool} (w : Bool) (px : x = true) (py : y = true) : x and (y and (z and w)) = z and w => rewrite (px, py) idp
 
 -- | The left subtree is a BST in its bounds, and the result is the right subtree's.
 \func both {node : Maybe TreeNode} {lo hi : Maybe Int32} {n : TreeNode} (q : node = just n)
@@ -80,16 +78,14 @@
   {r1 : Bool} (post1 : isValidBST'2-post (TreeNode.left n) lo (just (TreeNode.val n)) r1) (c : r1 = true)
   {r2 : Bool} (post2 : isValidBST'2-post (TreeNode.right n) (just (TreeNode.val n)) hi r2)
   : isValidBST'2-post node lo hi r2
-  => \let Y => bstIn (just (TreeNode.val n)) hi (TreeNode.right n)
-     \in on-node q (post2 *> inv (pmap (\lam z => z and Y) (inv post1 *> c)) *> inv (and3 Y a b))
+  => on-node q {lo} {hi} {r2} (rewrite (a, b, inv post1, c) post2)
 
 -- | The left subtree is not: false, without looking right.
 \func left-fails {node : Maybe TreeNode} {lo hi : Maybe Int32} {n : TreeNode} (q : node = just n)
   (a : above lo (TreeNode.val n) = true) (b : below hi (TreeNode.val n) = true)
   {r1 : Bool} (post1 : isValidBST'2-post (TreeNode.left n) lo (just (TreeNode.val n)) r1) (c : r1 = false)
   : isValidBST'2-post node lo hi false
-  => \let Y => bstIn (just (TreeNode.val n)) hi (TreeNode.right n)
-     \in on-node q (inv (pmap (\lam z => z and Y) (inv post1 *> c)) *> inv (and3 Y a b))
+  => on-node q {lo} {hi} {false} (rewrite (a, b, inv post1, c) idp)
 
 \func helper-goals : isValidBST'2-goals \cowith
   -- node == null: the empty tree

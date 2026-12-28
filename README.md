@@ -20,7 +20,9 @@ Plans and design notes: [`samples/SUBSET.md`](samples/SUBSET.md) (the Kotlin sub
 
 Requirements: JDK 21, and the `arend` CLI on the `PATH` (or `-Parend=<path>`). kt2ard needs Arend
 1.13, which has no release yet: build it from [arend-lang/Arend](https://github.com/arend-lang/Arend)
-with `./gradlew :cli:jarDep` (CI pins the commit in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+with `./gradlew :cli:jarDep :arend-lib:meta:libZip` (CI pins the commit in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+Copy `arend-lib/meta/build/distributions/arend-lib.zip` from that checkout into the CertiKotlin
+repository root. The hand-written sample proofs use the tactics compiled into this archive.
 
 ```sh
 ./gradlew check                       # all of the following

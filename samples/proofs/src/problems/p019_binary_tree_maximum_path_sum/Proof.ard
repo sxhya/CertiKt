@@ -6,6 +6,11 @@
 -- 3. No path is better. A path goes up and then down. Its part below a node is worth at most the
 --    `gain` there, so the whole path is worth at most what `peak` counts for its highest node.
 -- 4. Some path is as good: from the highest node down the better children on both sides.
+\import Algebra.Meta (equation)
+\import Arith.Nat (NatSemiring)
+\import Logic.Meta (contradiction)
+\import Meta (cases)
+\import Paths.Meta (rewrite, rewriteI)
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -29,13 +34,13 @@
   | mkTreeNode _ l r => ltN-plus-r (nodeCount l) (nodeCount r)
 
 \func nonempty {a b : Arr Int32} (p : ltN 0 (alen a) = true) (e : alen b = alen a) : ltN 0 (alen b) = true
-  => transport (\lam n => ltN 0 n = true) (inv e) p
+  => rewrite e p
 
 \func maxGain-tgoals : maxGain-termination-goals \cowith
   | tpre25 pre _ _ => pre
-  | dec25 _ _ {n} is => transport (\lam t => ltN (nodeCount (TreeNode.left n)) (nodeCount t) = true) (inv is) (left-smaller n)
+  | dec25 _ _ {n} is => rewrite is (left-smaller n)
   | tpre26 pre _ _ post => nonempty pre post.1
-  | dec26 _ _ {n} is _ => transport (\lam t => ltN (nodeCount (TreeNode.right n)) (nodeCount t) = true) (inv is) (right-smaller n)
+  | dec26 _ _ {n} is _ => rewrite is (right-smaller n)
   | bounds26 pre _ _ post post' => nonempty pre (post'.1 *> post.1)
 
 -- What the code computes from the results for the subtrees is what `gain` and `peak` say.
@@ -46,11 +51,11 @@
 \func peak-node (n : TreeNode) {b x y c c' : Int32} (xl : x = gain (TreeNode.left n)) (yr : y = gain (TreeNode.right n))
   (cl : c = peak (TreeNode.left n) b) (cr : c' = peak (TreeNode.right n) c)
   : imax c' (iadd (iadd (TreeNode.val n) (imax 0 x)) (imax 0 y)) = peak (just n) b \elim n
-  | mkTreeNode v l r => pmap2 imax (cr *> pmap (peak r) cl) (pmap2 (\lam x y => iadd (iadd v (imax 0 x)) (imax 0 y)) xl yr)
+  | mkTreeNode v l r => rewrite (cr, cl, xl, yr) idp
 
 \func is-nothing {A : \Type} {m : Maybe A} (p : isNothing m = true) : m = nothing \elim m
   | nothing => idp
-  | just _ => absurd (false/=true p)
+  | just _ => contradiction
 
 \func maxGain-correct : maxGain-goals \cowith
   | ret22 {node} {best} _ c => (idp, pmap gain (inv (is-nothing c)), pmap (\lam t => peak t (nth best 0)) (inv (is-nothing c)))
@@ -96,8 +101,7 @@
 \sfunc bound (c : Nat) : Nat => 1000 Nat.* c
 
 \func bound-mono {c d : Nat} (p : leN c d = true) : leN (bound c) (bound d) = true
-  => transport (\lam z => leN z (bound d) = true) (inv (\peval bound c))
-       (transport (\lam z => leN (1000 Nat.* c) z = true) (inv (\peval bound d)) (leN-mul {1000} {1000} {c} {d} idp p))
+  => rewrite (\peval bound c, \peval bound d) (leN-mul idp p)
 
 \func bound-suc (c : Nat) : 1000 Nat.+ bound c = bound (suc c)
   => pmap (1000 Nat.+) (\peval bound c) *> mul-suc-r 1000 c *> inv (\peval bound (suc c))
@@ -105,14 +109,10 @@
     \func mul-suc-r (k c : Nat) : k Nat.+ k Nat.* c = k Nat.* suc c => plus-comm k (k Nat.* c)
 
 \func bound-plus (a b : Nat) : bound a Nat.+ bound b = bound (a Nat.+ b)
-  => pmap2 (Nat.+) (\peval bound a) (\peval bound b) *> inv (mul-plus 1000 a b) *> inv (\peval bound (a Nat.+ b))
-  \where
-    \func mul-plus (k a b : Nat) : k Nat.* (a Nat.+ b) = k Nat.* a Nat.+ k Nat.* b \elim b
-      | 0 => idp
-      | suc b => pmap (Nat.+ k) (mul-plus k a b) *> plus-assoc (k Nat.* a) (k Nat.* b) k
+  => rewrite (\peval bound a, \peval bound b, \peval bound (a Nat.+ b)) equation.cSemiring
 
 \func bound-small {c : Nat} (p : leN c 30000 = true) : leN (bound c) 30000000 = true
-  => transport (\lam z => leN (bound c) z = true) (\peval bound 30000) (bound-mono {c} {30000} p)
+  => rewriteI (\peval bound 30000) (bound-mono {c} {30000} p)
 
 \func to-leN {x : Int32} {n : Nat} (p : (pos 0 <=Z toZ x) = true) (q : (toZ x <=Z pos n) = true) : leN x n = true
   => transport (\lam z => (z <=Z pos n) = true) (toZ-small (isNeg-of-geZ p)) q
@@ -123,15 +123,15 @@
   : \Sigma (toZ (iadd v y) = toZ v +Z toZ y) ((toZ (iadd v y) <=Z pos (bound (suc c))) = true)
   => \let | eq : toZ (iadd v y) = toZ v +Z toZ y
               => toZ-iadd {v} {y} {1000} {bound c} {30000000} (isNeg-of-geZ y0) vb (to-leN y0 yb)
-                   (transport (\lam z => leN z 30000000 = true) (inv (bound-suc c)) (bound-small {suc c} (leN-trans {suc c} {m} {30000} cm m30000))) idp
+                   (rewrite (bound-suc c) (bound-small {suc c} (leN-trans cm m30000))) idp
           | le : (toZ v +Z toZ y <=Z pos (bound (suc c))) = true
-              => transport (\lam z => (toZ v +Z toZ y <=Z pos z) = true) (bound-suc c) (leZ-plus {toZ v} {pos 1000} {toZ y} {pos (bound c)} vb yb)
-     \in (eq, transport (\lam z => (z <=Z pos (bound (suc c))) = true) (inv eq) le)
+              => rewriteI (bound-suc c) (leZ-plus {toZ v} {pos 1000} {toZ y} {pos (bound c)} vb yb)
+     \in (eq, rewrite eq le)
 
 \func max-le {x y : Int32} {z : Int} (p : (toZ x <=Z z) = true) (q : (toZ y <=Z z) = true) : (toZ (imax x y) <=Z z) = true
   => \case imax-cases x y \with {
-    | inl c => transport (\lam w => (toZ w <=Z z) = true) (inv c.1) p
-    | inr c => transport (\lam w => (toZ w <=Z z) = true) (inv c.1) q
+    | inl c => rewrite c.1 p
+    | inr c => rewrite c.1 q
   }
 
 -- `G0 t` is at most 1000 for each node.
@@ -173,11 +173,11 @@
           | s => add-value {v} {gain0 l} {cl} {suc (cl Nat.+ cr)} (ok-value ok) (G0-pos l) (G0-bound l (ok-left ok)) (leN-plus-r {cl} {cr}) ok.2
           | sum : bound (suc cl) Nat.+ bound cr = bound (suc (cl Nat.+ cr)) => bound-plus (suc cl) cr *> pmap bound (plus-suc-l cl cr)
      \in toZ-iadd {iadd v (gain0 l)} {gain0 r} {bound (suc cl)} {bound cr} {30000000} (isNeg-of-geZ (G0-pos r)) s.2 (to-leN (G0-pos r) (G0-bound r (ok-right ok)))
-           (transport (\lam z => leN z 30000000 = true) (inv sum) (bound-small {suc (cl Nat.+ cr)} ok.2)) idp
+           (rewrite sum (bound-small {suc (cl Nat.+ cr)} ok.2)) idp
          *> pmap (+Z G0 r) s.1
 
 \func transport2 {A B : \Type} (F : A -> B -> \Type) {a a' : A} {b b' : B} (p : a = a') (q : b = b') (f : F a b) : F a' b'
-  => transport (F a') q (transport (\lam x => F x b) p f)
+  => rewriteI (q, p) f
 
 -- `gain` of a node, without `Int`: the better child is counted if it is worth more than 0.
 \func G-node {v : Int32} {l r : Maybe TreeNode} (ok : Ok (just (mkTreeNode v l r)))
@@ -196,9 +196,9 @@
 \func Has (t : Maybe TreeNode) : \Type => not (isNothing t) = true
 
 \func gain-ge (t : Maybe TreeNode) (ok : Ok t) (h : Has t) (d : Bool) : (rootValue t +Z G0 (kid d t) <=Z G t) = true \elim t, d
-  | nothing, _ => absurd (false/=true h)
-  | just (mkTreeNode v l r), false => transport (\lam z => (toZ v +Z G0 l <=Z z) = true) (inv (G-node ok)) (leZ-plus-l (toZ v) (imax-ge-l (gain0 l) (gain0 r)))
-  | just (mkTreeNode v l r), true => transport (\lam z => (toZ v +Z G0 r <=Z z) = true) (inv (G-node ok)) (leZ-plus-l (toZ v) (imax-ge-r (gain0 l) (gain0 r)))
+  | nothing, _ => contradiction
+  | just (mkTreeNode v l r), false => rewrite (G-node ok) (leZ-plus-l (toZ v) (imax-ge-l (gain0 l) (gain0 r)))
+  | just (mkTreeNode v l r), true => rewrite (G-node ok) (leZ-plus-l (toZ v) (imax-ge-r (gain0 l) (gain0 r)))
 
 -- A subtree that is counted has a node.
 \func counted (t : Maybe TreeNode) : Or (G0 t = pos 0) (\Sigma (Has t) (G0 t = G t)) \elim t
@@ -239,10 +239,7 @@
       | just (mkTreeNode v l r), true => qr q
 
 \func nodeAt-kid (t : Maybe TreeNode) (d : Bool) (w : Pos) : nodeAt t (d :: w) = kid d (nodeAt t w)
-  => \case nodeAt t w \as s \return (\case s \with { | nothing => nothing | just n => if d (TreeNode.right n) (TreeNode.left n) }) = kid d s \with {
-    | nothing => idp
-    | just n => idp
-  }
+  => cases (nodeAt t w) idp
 
 \func valueAt-root (t : Maybe TreeNode) (w : Pos) : valueAt t w = rootValue (nodeAt t w)
   => \case nodeAt t w \as s \return (\case s \with { | nothing => pos 0 | just n => toZ (TreeNode.val n) }) = rootValue s \with {
@@ -261,7 +258,7 @@
 
 \func no-loop {n : Nat} (p : n = suc n) : Empty => false/=true (inv (ltN-irrefl {n}) *> transport (\lam m => ltN n m = true) (inv p) (ltN-suc n))
 \func no-loop2 {n : Nat} (p : n = suc (suc n)) : Empty
-  => false/=true (inv (ltN-irrefl {n}) *> transport (\lam m => ltN n m = true) (inv p) (ltN-step {n} {suc n} (ltN-suc n)))
+  => false/=true (inv (ltN-irrefl {n}) *> transport (\lam m => ltN n m = true) (inv p) (ltN-step (ltN-suc n)))
 
 \func step-inj {d e : Bool} {x y : Pos} (p : d :: x = e :: y) : \Sigma (d = e) (x = y) => (pmap (first false) p, pmap rest p)
   \where {
@@ -306,7 +303,7 @@
       | x :: xs, suc i => has xs p.4 i
 
     \func next (xs : Array Pos) (p : Path root xs) (i j : Fin xs.len) (e : suc i = {Nat} j) : Or (ChildPos (xs i) (xs j)) (ChildPos (xs j) (xs i)) \elim xs, i, j
-      | x :: xs, i, 0 => absurd (suc/=0 e)
+      | x :: xs, i, 0 => contradiction
       | x :: y :: xs, 0, 1 => p.2
       | x :: y :: xs, 0, suc (suc j) => absurd (suc/=0 (inv (pmap pred e)))
       | x :: xs, suc i, suc j => next xs p.4 i j (pmap pred e)
@@ -321,7 +318,7 @@
 -- 3. No path is better
 
 \func geZ-P (t : Maybe TreeNode) (h : Has t) : (rootValue t +Z G0 (kid false t) +Z G0 (kid true t) <=Z P t) = true \elim t
-  | nothing => absurd (false/=true h)
+  | nothing => contradiction
   | just (mkTreeNode v l r) => leZ-refl (toZ v +Z G0 l +Z G0 r)
 
 -- A path is worth at most `m` if that is so for what is counted at every node as the highest.
@@ -429,19 +426,19 @@
   | just (mkTreeNode v l r) => (leZ-trans u.1 p, under-mono p l u.2, under-mono p r u.3)
 
 \func under-top {m : Int} (t : Maybe TreeNode) (h : Has t) (u : Under m t) : (P t <=Z m) = true \elim t
-  | nothing => absurd (false/=true h)
+  | nothing => contradiction
   | just (mkTreeNode v l r) => u.1
 
 \func peak-ge (t : Maybe TreeNode) (b : Int32) : (toZ b <=Z toZ (peak t b)) = true \elim t
   | nothing => leZ-refl (toZ b)
-  | just (mkTreeNode v l r) => leZ-trans {toZ b} {toZ (peak l b)} (peak-ge l b)
-      (leZ-trans {toZ (peak l b)} {toZ (peak r (peak l b))} (peak-ge r (peak l b)) (imax-ge-l (peak r (peak l b)) (iadd (iadd v (gain0 l)) (gain0 r))))
+  | just (mkTreeNode v l r) => leZ-trans (peak-ge l b)
+      (leZ-trans (peak-ge r (peak l b)) (imax-ge-l (peak r (peak l b)) (iadd (iadd v (gain0 l)) (gain0 r))))
 
 \func peak-under (t : Maybe TreeNode) (b : Int32) (ok : Ok t) : Under (toZ (peak t b)) t \elim t
   | nothing => ()
   | just (mkTreeNode v l r) =>
       \let | top => imax-ge-l (peak r (peak l b)) (iadd (iadd v (gain0 l)) (gain0 r))
-           | right => leZ-trans {toZ (peak l b)} {toZ (peak r (peak l b))} (peak-ge r (peak l b)) top
+           | right => leZ-trans (peak-ge r (peak l b)) top
       \in (leZ-trans (leZ-of-eq (inv (P-node ok))) (imax-ge-r (peak r (peak l b)) (iadd (iadd v (gain0 l)) (gain0 r))),
            under-mono right l (peak-under l b (ok-left ok)),
            under-mono top r (peak-under r (peak l b) (ok-right ok)))
@@ -468,7 +465,7 @@
 
 -- `peak` of a tree with a node, from the least `Int`, is what some node counts as the highest.
 \func peak-of-tree (root : Maybe TreeNode) (ok : Ok root) (h : Has root) : Peak root (toZ (peak root (neg32 2147483648))) \elim root
-  | nothing => absurd (false/=true h)
+  | nothing => contradiction
   | just (mkTreeNode v l r) => \case peak-attained (just (mkTreeNode v l r)) (just (mkTreeNode v l r)) nil idp ok (neg32 2147483648) \with {
     | inr p => p
     | inl q => (nil, idp, leZ-antisym (peak-under (just (mkTreeNode v l r)) (neg32 2147483648) ok).1
@@ -490,15 +487,15 @@
 \func below-up (y : Pos) {d : Bool} {z : Pos} (b : Below y (d :: z)) : Below y z \elim y
   | nil => absurd (suc/=0 (inv (pmap depth b)))
   | e :: y => \case b \with {
-    | inl p => inr (transport (Below y) (step-inj p).2 (below-refl y))
+    | inl p => inr (rewriteI (step-inj p).2 (below-refl y))
     | inr b => inr (below-up y b)
   }
 
 \func below-depth (y z : Pos) (b : Below y z) : leN (depth z) (depth y) = true \elim y
-  | nil => transport (\lam z => leN (depth z) 0 = true) b idp
+  | nil => rewriteI b idp
   | d :: y => \case b \with {
-    | inl p => transport (\lam z => leN (depth z) (suc (depth y)) = true) p (leN-refl {depth y})
-    | inr b => leN-step {depth z} {depth y} (below-depth y z b)
+    | inl p => rewriteI p (leN-refl {depth y})
+    | inr b => leN-step (below-depth y z b)
   }
 
 \func not-above {d : Bool} {x : Pos} (b : Below x (d :: x)) : Empty
@@ -542,7 +539,7 @@
   => \Sigma (xs : Array Pos) (Path root (w :: xs)) (AllBelow xs w) (pathSum root (w :: xs) = G t)
 
 \func descend (root t : Maybe TreeNode) (w : Pos) (e : nodeAt root w = t) (ok : Ok t) (h : Has t) : Descent root t w \elim t
-  | nothing => absurd (false/=true h)
+  | nothing => contradiction
   | just (mkTreeNode v l r) => \case gain-attained ok \with {
     | inl g => (nil, (Has-at {root} {just (mkTreeNode v l r)} {w} e idp, (), \lam i => \case i, () \with {}, ()), \lam i => \case i, () \with {}, plusZ-0-r (valueAt root w) *> value-of e *> inv g)
     | inr (inl g) => step {root} {just (mkTreeNode v l r)} {l} {w} (Has-at {root} {just (mkTreeNode v l r)} {w} e idp) false (descend root l (false :: w) (kid-at e false) (ok-left ok) g.1) (pmap (+Z G l) (value-of e) *> inv g.2)
@@ -565,7 +562,7 @@
 
 \func climb (root t : Maybe TreeNode) (w : Pos) (e : nodeAt root w = t) (ok : Ok t) (h : Has t)
   (rest : Array Pos) (p : Path root (w :: rest)) (out : NoneBelow rest w) : Climb root t rest \elim t
-  | nothing => absurd (false/=true h)
+  | nothing => contradiction
   | just (mkTreeNode v l r) => \case gain-attained ok \with {
     | inl g => (w :: rest, leN-0 {rest.len}, p, pmap (+Z pathSum root rest) (value-of e *> inv g))
     | inr (inl g) => step {root} {just (mkTreeNode v l r)} {l} {w} {rest} (climb root l (false :: w) (kid-at e false) (ok-left ok) g.1 (w :: rest) (extend p out false (Has-at {root} {l} {false :: w} (kid-at e false) g.1)) (out' out false))
@@ -578,7 +575,7 @@
       : Path root ((d :: w) :: w :: rest)
       => (h, inr (d, idp), \lam i => \case \elim i \with {
           | 0 => \lam q => no-loop (inv (pmap depth q))
-          | suc i => \lam q => out i (transport (\lam z => Below z w) q (inr (below-refl w)))
+          | suc i => \lam q => out i (rewriteI q (inr (below-refl w)))
         }, p)
 
     \func out' {w : Pos} {rest : Array Pos} (out : NoneBelow rest w) (d : Bool) : NoneBelow (w :: rest) (d :: w)
@@ -592,7 +589,7 @@
 -- The best path whose highest node is at `w`: down on the right side, then from below on the left.
 \func best-path (root t : Maybe TreeNode) (w : Pos) (e : nodeAt root w = t) (ok : Ok t) (h : Has t)
   : \Sigma (xs : Array Pos) (IsPath root xs) (pathSum root xs = P t) \elim t
-  | nothing => absurd (false/=true h)
+  | nothing => contradiction
   | just (mkTreeNode v l r) =>
       \let | right => right-side (Has-at {root} {just (mkTreeNode v l r)} {w} e idp) (kid-at e true) (ok-right ok)
            | here : pathSum root (w :: right.1) = toZ v +Z G0 r => pmap2 (+Z) (value-of e) right.4
@@ -601,7 +598,7 @@
                     here *> pmap (+Z G0 r) (inv (pmap (toZ v +Z) z *> plusZ-0-r (toZ v))))
         | inr c =>
           \let up => climb root l (false :: w) (kid-at e false) (ok-left ok) c.1 (w :: right.1)
-                       (Has-at {root} {l} {false :: w} (kid-at e false) c.1, inr (false, idp), \lam i q => none-cons not-above right.3 i (transport (\lam z => Below z (false :: w)) q (below-refl (false :: w))), right.2)
+                       (Has-at {root} {l} {false :: w} (kid-at e false) c.1, inr (false, idp), \lam i q => none-cons not-above right.3 i (rewriteI q (below-refl (false :: w))), right.2)
                        (none-cons not-above right.3)
           \in (up.1, fromPath root up.1 up.2 up.3,
                up.4 *> pmap2 (+Z) (inv c.2) here *> inv (plusZ-assoc (G0 l) (toZ v) (G0 r)) *> pmap (+Z G0 r) (plusZ-comm (G0 l) (toZ v)))
@@ -622,7 +619,7 @@
 -- The statement
 
 \func has-node (t : Maybe TreeNode) (n : leN 1 (nodeCount t) = true) : Has t \elim t
-  | nothing => absurd (false/=true n)
+  | nothing => contradiction
   | just _ => idp
 
 \func peak-answers (root : Maybe TreeNode) (input : Input root) : Answer root (peak root (neg32 2147483648))
@@ -637,7 +634,7 @@
 \func maxPathSum-tgoals : maxPathSum-termination-goals \cowith
   | tpre17 _ => idp
   | dec17 {root} _ => ltN-suc (nodeCount root)
-  | bounds17 {_} _ {_} post => transport (\lam n => ltN 0 n = true) (inv post.1) idp
+  | bounds17 {_} _ {_} post => rewrite post.1 idp
 
 \func maxPathSum-correct : maxPathSum-goals \cowith
   | ret18 {root} input post _ => transport (Answer root) (inv post.3) (peak-answers root input)

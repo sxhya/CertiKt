@@ -11,6 +11,12 @@
 -- 4. Triplets in ascending order that have the same values as multisets are equal (`same-triplet`).
 --
 -- The values are at most 100000, so that no sum wraps (`toZ-iadd-small`).
+\import Algebra.Meta (equation)
+\import Arith.Nat (NatSemiring)
+\import Logic.Meta (contradiction)
+\import Meta (cases)
+\import Paths.Meta (rewrite, rewriteI)
+\import ProofOrder
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -36,7 +42,7 @@
 \func Small (S : Arr Int32) : \Type => \Pi (i : Nat) -> ltN i (alen S) = true -> leN (absZ (toZ (nth S i))) 100000 = true
 
 \func ascending-le {S : Arr Int32} (A : Ascending S) (i j : Nat) (ij : leN i j = true) (jn : ltN j (alen S) = true) : (toZ (nth S i) <=Z toZ (nth S j)) = true
-  => \case eqN i j \as b, idp : eqN i j = b \with {
+  => cases (eqN i j arg addPath) \with {
        | true, q => leZ-of-eq (pmap (\lam z => toZ (nth S z)) (eqN-eq q))
        | false, q => A i j (leN-neq-lt ij q) jn
      }
@@ -50,12 +56,12 @@
   : toZ (iadd (iadd (nth S i) (nth S j)) (nth S k)) = total S i j k
   => \let | x => nth S i | y => nth S j
           | e : toZ (iadd x y) = toZ x +Z toZ y => toZ-iadd-small {x} {y} {100000} {100000} (B i i-n) (B j j-n) idp
-          | b : leN (absZ (toZ (iadd x y))) 200000 = true => transport (\lam z => leN (absZ z) 200000 = true) (inv e)
+          | b : leN (absZ (toZ (iadd x y))) 200000 = true => rewrite e
               (leN-trans {absZ (toZ x +Z toZ y)} {absZ (toZ x) Nat.+ absZ (toZ y)} {200000} (absZ-plus (toZ x) (toZ y)) (leN-plus {absZ (toZ x)} {100000} {absZ (toZ y)} {100000} (B i i-n) (B j j-n)))
      \in toZ-iadd-small {iadd x y} {nth S k} {200000} {100000} b (B k k-n) idp *> pmap (+Z toZ (nth S k)) e
 
 \func triplet-eq {a b c x y z : Int32} (p : a = x) (q : b = y) (r : c = z) : (a :: b :: c :: nil) = {Ints} (x :: y :: z :: nil)
-  => list-cons-eq {Int32} {_} {_} {b :: c :: nil} {y :: z :: nil} p (list-cons-eq {Int32} {_} {_} {c :: nil} {z :: nil} q (list-cons-eq {Int32} {_} {_} {nil} {nil} r idp))
+  => rewrite (p, q, r) idp
 
 \func same-at {t u : Ints} (e : t = u) (i : Nat) {x y : Int32} (p : listAt t i = just x) (q : listAt u i = just y) : x = y
   => pmap (maybe x (\lam z => z)) (inv p *> pmap (\lam (t : Ints) => listAt t i) e *> q)
@@ -83,31 +89,31 @@
             (\Pi (b c : Nat) -> ltN i b = true -> ltN b c = true -> ltN c (alen S) = true -> Zero S i b c -> Or (\Sigma (leN j b = true) (leN c k = true)) (InList (triplet S i b c) res))
 
 \func outer-start {S : Arr Int32} : Outer S 0 nil
-  => (distinct-nil, \lam t m => \case m \with {}, \lam a b c p => absurd (false/=true (inv (ltN-0-right {a}) *> p)))
+  => (distinct-nil, \lam t m => \case m \with {}, \lam a b c p => ltN-zero-elim {a} p)
 
 -- | An `i` whose element is that of the last one gives no other triplets.
 \func outer-skip {S : Arr Int32} {p : Nat} {res : Array Ints} (e : nth S (suc p) = nth S p) (O : Outer S (suc p) res) : Outer S (suc (suc p)) res
   => (O.1, \lam t m => \let r => O.2 t m \in (r.1, r.2, r.3, ltN-step r.4, r.5, r.6, r.7, r.8, r.9),
-      \lam a b c a-i ab bc cn z => \case ltN-suc-cases {a} {suc p} a-i \with {
+      \lam a b c a-i ab bc cn z => \case ltN-suc-cases a-i \with {
         | inl q => O.3 a b c q ab bc cn z
-        | inr q => \let | p-b : ltN p b = true => ltN-trans {p} {suc p} {b} (ltN-suc p) (transport (\lam z => ltN z b = true) q ab)
+        | inr q => \let | p-b : ltN p b = true => ltN-trans {p} {suc p} {b} (ltN-suc p) (rewriteI q ab)
                         | same : nth S a = nth S p => pmap (nth S) q *> e
-                   \in transport (\lam t => InList t res) (triplet-eq (inv same) idp idp)
+                   \in rewriteI (triplet-eq (inv same) idp idp)
                          (O.3 p b c (ltN-suc p) p-b bc cn (transport (\lam x => toZ x +Z toZ (nth S b) +Z toZ (nth S c) = pos 0) same z))
       })
 
 \func inner-start {S : Arr Int32} {i k : Nat} {res : Array Ints} (top : suc k = alen S) (O : Outer S i res) : Inner S i (suc i) k res
   => (O.1, \lam t m => \let r => O.2 t m
                        \in (r.1, r.2, r.3, leN-of-ltN r.4, r.5, r.6, r.7, r.8, r.9, \lam e => absurd (false/=true (inv (ltN-irrefl {i}) *> transport (\lam z => ltN z i = true) e r.4))),
-      O.3, \lam b c ib bc cn z => inl (ltN-to-leN ib, ltN-leN-pred {c} {suc k} {k} (transport (\lam z => ltN c z = true) (inv top) cn) (leN-refl {suc k})))
+      O.3, \lam b c ib bc cn z => inl (ltN-to-leN ib, ltN-leN-pred {c} {suc k} {k} (rewrite top cn) (leN-refl {suc k})))
 
 \func inner-end {S : Arr Int32} {i j k : Nat} {res : Array Ints} (done : ltN j k = false) (I : Inner S i j k res) : Outer S (suc i) res
-  => (I.1, \lam t m => \let r => I.2 t m \in (r.1, r.2, r.3, leN-ltN-trans {r.1} {i} {suc i} r.4 (ltN-suc i), r.5, r.6, r.7, r.8, r.9),
-      \lam a b c a-i ab bc cn z => \case ltN-suc-cases {a} {i} a-i \with {
+  => (I.1, \lam t m => \let r => I.2 t m \in (r.1, r.2, r.3, leN-ltN-trans r.4 (ltN-suc i), r.5, r.6, r.7, r.8, r.9),
+      \lam a b c a-i ab bc cn z => \case ltN-suc-cases a-i \with {
         | inl q => I.3 a b c q ab bc cn z
-        | inr q => transport (\lam a => InList (triplet S a b c) res) (inv q)
-            (\case I.4 b c (transport (\lam z => ltN z b = true) q ab) bc cn (transport (\lam a => Zero S a b c) q z) \with {
-              | inl w => absurd (false/=true (inv done *> leN-ltN-trans {j} {b} {k} w.1 (ltN-leN-trans {b} {c} {k} bc w.2)))
+        | inr q => rewrite q
+            (\case I.4 b c (rewriteI q ab) bc cn (rewriteI q z) \with {
+              | inl w => absurd (false/=true (inv done *> leN-ltN-trans w.1 (ltN-leN-trans bc w.2)))
               | inr m => m
             })
       })
@@ -115,12 +121,11 @@
 -- | `k` moves down if its pairs from `j` on are in the list or have another sum.
 \func inner-down {S : Arr Int32} {i j k : Nat} {res : Array Ints} (I : Inner S i j (suc k) res)
   (useless : \Pi (b : Nat) -> ltN i b = true -> leN j b = true -> ltN b (suc k) = true -> Zero S i b (suc k) -> InList (triplet S i b (suc k)) res) : Inner S i j k res
-  => (I.1, \lam t m => \let r => I.2 t m \in (r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, \lam e => ltN-trans {k} {suc k} {r.3} (ltN-suc k) (r.10 e)), I.3,
+  => (I.1, \lam t m => \let r => I.2 t m \in (r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, \lam e => ltN-trans (ltN-suc k) (r.10 e)), I.3,
       \lam b c ib bc cn z => \case I.4 b c ib bc cn z \with {
-        | inl w => \case ltN-suc-cases {c} {suc k} (leN-ltN-trans {c} {suc k} {suc (suc k)} w.2 (ltN-suc (suc k))) \with {
+        | inl w => \case ltN-suc-cases (leN-ltN-trans w.2 (ltN-suc (suc k))) \with {
           | inl q => inl (w.1, ltN-leN-pred {c} {suc k} {k} q (leN-refl {suc k}))
-          | inr q => inr (transport (\lam c => InList (triplet S i b c) res) (inv q)
-              (useless b ib w.1 (transport (\lam z => ltN b z = true) q bc) (transport (\lam c => Zero S i b c) q z)))
+          | inr q => inr (rewrite q (useless b ib w.1 (rewriteI q bc) (rewriteI q z)))
         }
         | inr m => inr m
       })
@@ -129,10 +134,10 @@
   (useless : \Pi (c : Nat) -> ltN j c = true -> leN c k = true -> Zero S i j c -> InList (triplet S i j c) res) : Inner S i (suc j) k res
   => (I.1, I.2, I.3,
       \lam b c ib bc cn z => \case I.4 b c ib bc cn z \with {
-        | inl w => \case eqN j b \as x, idp : eqN j b = x \with {
+        | inl w => cases (eqN j b arg addPath) \with {
           | false, q => inl (ltN-to-leN (leN-neq-lt w.1 q), w.2)
           | true, q => \let e => eqN-eq q
-                       \in inr (transport (\lam b => InList (triplet S i b c) res) e (useless c (transport (\lam z => ltN z c = true) (inv e) bc) w.2 (transport (\lam b => Zero S i b c) (inv e) z)))
+                       \in inr (rewriteI e (useless c (rewrite e bc) w.2 (rewrite e z)))
         }
         | inr m => inr m
       })
@@ -140,14 +145,14 @@
 -- | A `k` whose element is that of the last one gives no other triplets.
 \func inner-skip {S : Arr Int32} {i j k : Nat} {res : Array Ints} (kn : ltN (suc (suc k)) (alen S) = true) (e : nth S (suc k) = nth S (suc (suc k))) (I : Inner S i j (suc k) res) : Inner S i j k res
   => inner-down I (\lam b ib jb bk z =>
-       \case I.4 b (suc (suc k)) ib (ltN-step {b} {suc k} bk) kn (transport (\lam x => toZ (nth S i) +Z toZ (nth S b) +Z toZ x = pos 0) e z) \with {
+       \case I.4 b (suc (suc k)) ib (ltN-step bk) kn (transport (\lam x => toZ (nth S i) +Z toZ (nth S b) +Z toZ x = pos 0) e z) \with {
          | inl w => absurd (false/=true (inv (leN-elim {suc (suc k)} {suc k} w.2) *> ltN-suc k))
-         | inr m => transport (\lam t => InList t res) (triplet-eq idp idp (inv e)) m
+         | inr m => rewriteI (triplet-eq idp idp (inv e)) m
        })
 
 \func inner-high {S : Arr Int32} (A : Ascending S) {i j k : Nat} {res : Array Ints} (kn : ltN (suc k) (alen S) = true) (h : (total S i j (suc k) <=Z pos 0) = false) (I : Inner S i j (suc k) res) : Inner S i j k res
   => inner-down I (\lam b ib jb bk z => absurd (false/=true (inv h *> leZ-trans {total S i j (suc k)} {total S i b (suc k)} {pos 0}
-       (leZ-plus-r (toZ (nth S (suc k))) (leZ-plus-l (toZ (nth S i)) (ascending-le A j b jb (ltN-trans {b} {suc k} {alen S} bk kn)))) (leZ-of-eq z))))
+       (leZ-plus-r (toZ (nth S (suc k))) (leZ-plus-l (toZ (nth S i)) (ascending-le A j b jb (ltN-trans bk kn)))) (leZ-of-eq z))))
 
 \func inner-low {S : Arr Int32} (A : Ascending S) {i j k : Nat} {res : Array Ints} (kn : ltN k (alen S) = true) (h : (pos 0 <=Z total S i j k) = false) (I : Inner S i j k res) : Inner S i (suc j) k res
   => inner-up I (\lam c jc ck z => absurd (false/=true (inv h *> leZ-trans {pos 0} {total S i j c} {total S i j k}
@@ -158,29 +163,29 @@
   (new-i : \Pi (p : Nat) -> i = {Nat} suc p -> Not (nth S i = nth S p)) (new-k : ltN (suc (suc k)) (alen S) = true -> Not (nth S (suc k) = nth S (suc (suc k))))
   (I : Inner S i j (suc k) res) : Inner S i (suc j) k (listAdd res (triplet S i j (suc k)))
   => \let | new : Ints => triplet S i j (suc k)
-          | i-n : ltN i (alen S) = true => ltN-trans {i} {j} {alen S} ij (ltN-trans {j} {suc k} {alen S} jk kn)
+          | i-n : ltN i (alen S) = true => ltN-trans ij (ltN-trans jk kn)
           | fresh (m : InList new res) : Empty =>
               \let | r => I.2 new m
                    | first : nth S i = nth S r.1 => same-at r.8 0 idp idp
                    | third : nth S (suc k) = nth S r.3 => same-at r.8 2 idp idp
-              \in \case eqN r.1 i \as b, idp : eqN r.1 i = b \with {
+              \in cases (eqN r.1 i arg addPath) \with {
                 | true, q => \let | c-k : ltN (suc k) r.3 = true => r.10 (eqN-eq q)
-                                  | n-k : ltN (suc (suc k)) (alen S) = true => leN-ltN-trans {suc (suc k)} {r.3} {alen S} (ltN-to-leN c-k) r.7
+                                  | n-k : ltN (suc (suc k)) (alen S) = true => leN-ltN-trans (ltN-to-leN c-k) r.7
                              \in new-k n-k (toZ-inj (leZ-antisym (ascending-le A (suc k) (suc (suc k)) (leN-suc {suc k}) n-k)
-                                   (transport (\lam x => (toZ (nth S (suc (suc k))) <=Z toZ x) = true) (inv third) (ascending-le A (suc (suc k)) r.3 (ltN-to-leN c-k) r.7))))
+                                   (rewrite third (ascending-le A (suc (suc k)) r.3 (ltN-to-leN c-k) r.7))))
                 | false, q => \let | a-i : ltN r.1 i = true => leN-neq-lt r.4 q
                                    | p : Nat => natPred i
                                    | i-p : suc p = i => suc-natPred-pos (leN-ltN-trans {0} {r.1} {i} (leN-0 {r.1}) a-i)
-                                   | a-p : leN r.1 p = true => ltN-leN-pred {r.1} {i} {p} a-i (transport (\lam z => leN i z = true) (inv i-p) (leN-refl {i}))
+                                   | a-p : leN r.1 p = true => ltN-leN-pred {r.1} {i} {p} a-i (rewrite i-p (leN-refl {i}))
                                    | p-i : leN p i = true => natPred-le {i}
                               \in new-i p (inv i-p) (toZ-inj (leZ-antisym
-                                    (transport (\lam x => (toZ x <=Z toZ (nth S p)) = true) (inv first) (ascending-le A r.1 p a-p (leN-ltN-trans {p} {i} {alen S} p-i i-n)))
+                                    (rewrite first (ascending-le A r.1 p a-p (leN-ltN-trans p-i i-n)))
                                     (ascending-le A p i p-i i-n)))
               }
           | here : InList new (listAdd res new) => inList-add-new res new
      \in (distinct-add res new I.1 fresh,
           \lam t m => \case inList-add res new m \with {
-            | inl m => \let r => I.2 t m \in (r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, \lam e => ltN-trans {k} {suc k} {r.3} (ltN-suc k) (r.10 e))
+            | inl m => \let r => I.2 t m \in (r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, \lam e => ltN-trans (ltN-suc k) (r.10 e))
             | inr e => (i, j, suc k, leN-refl {i}, ij, jk, kn, inv e, z, \lam _ => ltN-suc k)
           },
           \lam a b c p q r s w => inList-add-old res new (I.3 a b c p q r s w),
@@ -188,11 +193,11 @@
             | inr m => inr (inList-add-old res new m)
             | inl v => \case eqN j b \as x, idp : eqN j b = x, eqN c (suc k) \as y, idp : eqN c (suc k) = y \with {
               | true, q, _, _ => \let | e : nth S b = nth S j => pmap (nth S) (inv (eqN-eq q))
-                                      | w' : Zero S i j c => transport (\lam b => Zero S i b c) (inv (eqN-eq q)) w
-                                 \in inr (transport (\lam t => InList t (listAdd res new)) (triplet-eq idp (inv e) (same-third {S} {i} {j} {suc k} {c} z w')) here)
+                                      | w' : Zero S i j c => rewrite (eqN-eq q) w
+                                 \in inr (rewriteI (triplet-eq idp (inv e) (same-third {S} {i} {j} {suc k} {c} z w')) here)
               | false, _, true, q => \let | e : nth S (suc k) = nth S c => pmap (nth S) (inv (eqN-eq q))
-                                          | w' : Zero S i b (suc k) => transport (\lam c => Zero S i b c) (eqN-eq q) w
-                                     \in inr (transport (\lam t => InList t (listAdd res new)) (triplet-eq idp (same-second {S} {i} {j} {b} {suc k} z w') e) here)
+                                          | w' : Zero S i b (suc k) => rewriteI (eqN-eq q) w
+                                     \in inr (rewriteI (triplet-eq idp (same-second {S} {i} {j} {b} {suc k} z w') e) here)
               | false, q, false, q' => inl (ltN-to-leN (leN-neq-lt v.1 q), ltN-leN-pred {c} {suc k} {k} (leN-neq-lt v.2 q') (leN-refl {suc k}))
             }
           })
@@ -247,47 +252,47 @@
           | n0 : ltN 0 n = true => leN-ltN-trans {0} {i} {n} (leN-0 {i}) i-n
           | top : isub (aSize S) 1 = {Nat} natPred n => last-index n-small n0
           | n-top : suc (natPred n) = n => suc-natPred-pos n0
-          | i1 : iadd i 1 = {Nat} suc i => iinc-small {i} {3000} (leN-trans {i} {n} {3000} (leN-of-ltN i-n) n-small) idp
+          | i1 : iadd i 1 = {Nat} suc i => iinc-small {i} {3000} (leN-trans (leN-of-ltN i-n) n-small) idp
      \in loopR-returns {State} {Out} (\lam s => \Sigma (ltN i s.2 = true) (leN s.2 n = true) (ltN s.1 n = true) (Inner S i s.2 s.1 s.3)) (Final S) left
           (\lam s again I continue => returns-if {_} {Final S}
             (\lam jk' =>
               \let | j : Int32 => s.2 | k : Int32 => s.1
-                   | jk : ltN j k = true => inv (ilt-small' {j} {k} {3000} (leN-trans {j} {n} {3000} I.2 n-small) (leN-trans {k} {n} {3000} (leN-of-ltN I.3) n-small) idp) *> jk'
+                   | jk : ltN j k = true => inv (ilt-small' {j} {k} {3000} (leN-trans I.2 n-small) (leN-trans (leN-of-ltN I.3) n-small) idp) *> jk'
                    | k0 : ltN 0 k = true => leN-ltN-trans {0} {j} {k} (leN-0 {j}) jk
                    | l : Nat => natPred k
                    | kl : suc l = k => suc-natPred-pos k0
                    | k' : idec k = {Nat} l => idec-small {k} k0
-                   | j' : iinc j = {Nat} suc j => iinc-small {j} {3000} (leN-trans {j} {n} {3000} I.2 n-small) idp
-                   | k1 : iadd k 1 = {Nat} suc k => iinc-small {k} {3000} (leN-trans {k} {n} {3000} (leN-of-ltN I.3) n-small) idp
-                   | l-n : ltN l n = true => leN-ltN-trans {l} {k} {n} (natPred-le {k}) I.3
-                   | j1-n : leN (suc j) n = true => ltN-to-leN (ltN-trans {j} {k} {n} jk I.3)
-                   | j-n : ltN j n = true => ltN-trans {j} {k} {n} jk I.3
-                   | J : Inner S i j (suc l) s.3 => transport (\lam z => Inner S i j z s.3) (inv kl) I.4
+                   | j' : iinc j = {Nat} suc j => iinc-small {j} {3000} (leN-trans I.2 n-small) idp
+                   | k1 : iadd k 1 = {Nat} suc k => iinc-small {k} {3000} (leN-trans (leN-of-ltN I.3) n-small) idp
+                   | l-n : ltN l n = true => leN-ltN-trans (natPred-le {k}) I.3
+                   | j1-n : leN (suc j) n = true => ltN-to-leN (ltN-trans jk I.3)
+                   | j-n : ltN j n = true => ltN-trans jk I.3
+                   | J : Inner S i j (suc l) s.3 => rewrite kl I.4
                    | last-lt (c : ilt k (isub (aSize S) 1) = true) : ltN (suc k) n = true
-                       => transport (\lam z => ltN (suc k) z = true) n-top (transport (\lam (z : Nat) => ltN k z = true) top
-                            (inv (ilt-small' {k} {isub (aSize S) 1} {3000} (leN-trans {k} {n} {3000} (leN-of-ltN I.3) n-small)
-                              (transport (\lam (z : Nat) => leN z 3000 = true) (inv top) (leN-trans {natPred n} {n} {3000} (natPred-le {n}) n-small)) idp) *> c))
+                       => rewriteI (n-top, top)
+                            (inv (ilt-small' {k} {isub (aSize S) 1} {3000} (leN-trans (leN-of-ltN I.3) n-small)
+                              (rewrite top (leN-trans (natPred-le {n}) n-small)) idp) *> c)
                    -- the next state, with `k - 1`, `j + 1` or both
                    | down (I' : Inner S i j l s.3) : Returns (Final S) (again (idec k, j, s.3))
                        => continue (idec k, j, s.3)
-                            (I.1, I.2, transport (\lam (z : Nat) => ltN z n = true) (inv k') l-n, transport (\lam (z : Nat) => Inner S i j z s.3) (inv k') I')
+                            (I.1, I.2, rewrite k' l-n, rewrite k' I')
                             (transport (\lam (z : Nat) => ltN (natSub (suc z) j) (natSub (suc k) j) = true) (inv k') (transport (\lam z => ltN (natSub z j) (natSub (suc k) j) = true) (inv kl) (less jk)))
                    | up (I' : Inner S i (suc j) k s.3) : Returns (Final S) (again (k, iinc j, s.3))
                        => continue (k, iinc j, s.3)
-                            (transport (\lam (z : Nat) => ltN i z = true) (inv j') (ltN-step {i} {j} I.1), transport (\lam (z : Nat) => leN z n = true) (inv j') j1-n, I.3, transport (\lam (z : Nat) => Inner S i z k s.3) (inv j') I')
-                            (transport (\lam (z : Nat) => ltN (natSub (suc k) z) (natSub (suc k) j) = true) (inv j') (natSub-suc-ltN {suc k} {j} (ltN-step {j} {k} jk)))
+                            (rewrite j' (ltN-step I.1), rewrite j' j1-n, I.3, rewrite j' I')
+                            (transport (\lam (z : Nat) => ltN (natSub (suc k) z) (natSub (suc k) j) = true) (inv j') (natSub-suc-ltN {suc k} {j} (ltN-step jk)))
                    | both (res : Array Ints) (I' : Inner S i (suc j) l res) : Returns (Final S) (again (idec k, iinc j, res))
                        => continue (idec k, iinc j, res)
-                            (transport (\lam (z : Nat) => ltN i z = true) (inv j') (ltN-step {i} {j} I.1), transport (\lam (z : Nat) => leN z n = true) (inv j') j1-n,
-                             transport (\lam (z : Nat) => ltN z n = true) (inv k') l-n,
-                             transport (\lam (z : Nat) => Inner S i z (idec k) res) (inv j') (transport (\lam (z : Nat) => Inner S i (suc j) z res) (inv k') I'))
+                            (rewrite j' (ltN-step I.1), rewrite j' j1-n,
+                             rewrite k' l-n,
+                             rewrite (j', k') I')
                             (transport (\lam (z : Nat) => ltN (natSub (suc (idec k)) z) (natSub (suc k) j) = true) (inv j')
                               (transport (\lam (z : Nat) => ltN (natSub (suc z) (suc j)) (natSub (suc k) j) = true) (inv k')
-                                (leN-ltN-trans {natSub l j} {natSub k j} {natSub (suc k) j} (natSub-mono-l {l} {k} {j} (natPred-le {k})) (less jk))))
+                                (leN-ltN-trans (natSub-mono-l {l} {k} {j} (natPred-le {k})) (less jk))))
                    | value => sum-value B i j k i-n j-n I.3
                    | sum : Int32 => iadd (iadd (nth S i) (nth S j)) (nth S k)
               \in returns-same {Out} {Final S} (inner-rest S i s again) {ilt k (isub (aSize S) 1)} {S} {k} {iadd k 1}
-                    (\lam _ => I.3) (\lam c => transport (\lam (z : Nat) => ltN z n = true) (inv k1) (last-lt c))
+                    (\lam _ => I.3) (\lam c => rewrite k1 (last-lt c))
                     (\lam c e => down (inner-skip (at-pred (\lam z => ltN (suc z) n = true) kl (last-lt c)) (at-pred (\lam z => nth S z = nth S (suc z)) kl (e *> pmap (\lam (z : Nat) => nth S z) k1)) J))
                     (\lam new-k => returns-aGet {_} {_} {Final S} {S} {i} i-n (returns-aGet {_} {_} {Final S} {S} {j} j-n (returns-aGet {_} {_} {Final S} {S} {k} I.3
                       (returns-if {_} {Final S}
@@ -296,34 +301,34 @@
                         (\lam high => returns-if {_} {Final S}
                           (\lam q => up (inner-low A I.3 (pmap (pos 0 <=Z) (inv value) *> not-true (inv (ilt-toZ sum 0) *> q)) I.4))
                           (\lam low =>
-                            \let zero : Zero S i j k => inv value *> leZ-antisym {toZ sum} {pos 0} (not-false (inv (ilt-toZ 0 sum) *> high)) (not-false (inv (ilt-toZ sum 0) *> low))
+                            \let zero : Zero S i j k => inv value *> leZ-antisym (not-false (inv (ilt-toZ 0 sum) *> high)) (not-false (inv (ilt-toZ sum 0) *> low))
                             \in returns-aGet {_} {_} {Final S} {S} {i} i-n (returns-aGet {_} {_} {Final S} {S} {j} j-n (returns-aGet {_} {_} {Final S} {S} {k} I.3
                                 (both (listAdd s.3 (triplet S i j k))
-                                  (transport (\lam z => Inner S i (suc j) l (listAdd s.3 (triplet S i j z))) kl
+                                  (rewriteI kl
                                     (inner-hit A I.1 (at-pred (\lam z => ltN j z = true) kl jk) (at-pred (\lam z => ltN z n = true) kl I.3) (at-pred (Zero S i j) kl zero) new-i
                                       (at-pred (\lam z => ltN (suc z) n = true -> Not (nth S z = nth S (suc z))) kl (\lam p e => new-k (lt-last top n-top I.3 n-small p) (e *> pmap (\lam (z : Nat) => nth S z) (inv k1)))) J))))))))))))
-            (\lam done => ok s.3 (inner-end (inv (ilt-small' {s.2} {s.1} {3000} (leN-trans {s.2} {n} {3000} I.2 n-small) (leN-trans {s.1} {n} {3000} (leN-of-ltN I.3) n-small) idp) *> done) I.4)))
+            (\lam done => ok s.3 (inner-end (inv (ilt-small' {s.2} {s.1} {3000} (leN-trans I.2 n-small) (leN-trans (leN-of-ltN I.3) n-small) idp) *> done) I.4)))
           fuel (isub (aSize S) 1, iadd i 1, res)
-          (transport (\lam (z : Nat) => ltN i z = true) (inv i1) (ltN-suc i), transport (\lam (z : Nat) => leN z n = true) (inv i1) (ltN-to-leN i-n),
-           transport (\lam (z : Nat) => ltN z n = true) (inv top) (natPred-lt n0),
-           transport (\lam (z : Nat) => Inner S i z (isub (aSize S) 1) res) (inv i1) (transport (\lam (z : Nat) => Inner S i (suc i) z res) (inv top) (inner-start n-top O)))
-          (leN-ltN-trans {natSub (suc (isub (aSize S) 1)) (iadd i 1)} {n} {fuel}
+          (rewrite i1 (ltN-suc i), rewrite i1 (ltN-to-leN i-n),
+           rewrite top (natPred-lt n0),
+           rewrite (i1, top) (inner-start n-top O))
+          (leN-ltN-trans
             (leN-trans {natSub (suc (isub (aSize S) 1)) (iadd i 1)} {suc (isub (aSize S) 1)} {n} (natSub-le {suc (isub (aSize S) 1)} {iadd i 1})
-              (transport (\lam z => leN z n = true) (inv (pmap suc top *> n-top)) (leN-refl {n}))) n-fuel)
+              (rewrite (pmap suc top *> n-top) (leN-refl {n}))) n-fuel)
   \where {
     \func at-pred (P : Nat -> \Type) {k l : Nat} (e : suc l = k) (p : P k) : P (suc l) => transport P (inv e) p
 
     \func less {j k : Nat} (jk : ltN j k = true) : ltN (natSub k j) (natSub (suc k) j) = true
-      => transport (\lam z => ltN (natSub k j) z = true) (inv (natSub-suc-l {k} {j} (leN-of-ltN jk))) (ltN-suc (natSub k j))
+      => rewrite (natSub-suc-l {k} {j} (leN-of-ltN jk)) (ltN-suc (natSub k j))
 
     \func last-index {S : Arr Int32} (n-small : leN (alen S) 3000 = true) (n0 : ltN 0 (alen S) = true) : isub (aSize S) 1 = {Nat} natPred (alen S)
       => \let size : aSize S = {Nat} alen S => aSize-small {_} {S} (leN-ltN-trans {alen S} {3000} {4294967296} n-small idp)
-         \in isub-small {aSize S} {1} (ltN-to-leN {0} {aSize S} (transport (\lam (z : Nat) => ltN 0 z = true) (inv size) n0)) *> natSub-1 {aSize S} *> pmap natPred size
+         \in isub-small {aSize S} {1} (ltN-to-leN {0} {aSize S} (rewrite size n0)) *> natSub-1 {aSize S} *> pmap natPred size
 
     \func lt-last {S : Arr Int32} {k : Int32} (top : isub (aSize S) 1 = {Nat} natPred (alen S)) (n-top : suc (natPred (alen S)) = alen S) (k-n : ltN k (alen S) = true) (n-small : leN (alen S) 3000 = true)
       (p : ltN (suc k) (alen S) = true) : ilt k (isub (aSize S) 1) = true
-      => ilt-small' {k} {isub (aSize S) 1} {3000} (leN-trans {k} {alen S} {3000} (leN-of-ltN k-n) n-small)
-           (transport (\lam (z : Nat) => leN z 3000 = true) (inv top) (leN-trans {natPred (alen S)} {alen S} {3000} (natPred-le {alen S}) n-small)) idp
+      => ilt-small' {k} {isub (aSize S) 1} {3000} (leN-trans (leN-of-ltN k-n) n-small)
+           (rewrite top (leN-trans (natPred-le {alen S}) n-small)) idp
          *> transport (\lam (z : Nat) => ltN k z = true) (inv top) (transport (\lam z => ltN (suc k) z = true) (inv n-top) p)
   }
 
@@ -332,50 +337,50 @@
       (\lam i res again => if (igt i 0) (aGet S i >>=R \lam x => aGet S (isub i 1) >>=R \lam y => outer-rest fuel S i res again (ieq x y)) (outer-rest fuel S i res again false))
       (\lam res => pureR {Out} (res, S)))
   => \let | size : aSize S = {Nat} alen S => aSize-small {_} {S} (leN-ltN-trans {alen S} {3000} {4294967296} n-small idp)
-          | hi : isNeg (aSize S) = false => small-of-le {aSize S} {3000} (transport (\lam (z : Nat) => leN z 3000 = true) (inv size) n-small) idp
+          | hi : isNeg (aSize S) = false => small-of-le {aSize S} {3000} (rewrite size n-small) idp
      \in forR-returns {Array Ints} {Out} (\lam i more res => \Sigma (UntilAt 0 (aSize S) i more = true) (Outer S i res)) (Final S)
           (\lam i more => until-left (aSize S) i more) {isub (aSize S) 1} {1}
           (\lam i res again I next =>
-            \let | i-n : ltN i (alen S) = true => transport (\lam (z : Nat) => ltN i z = true) size (and-true {leN 0 i} I.1).2
+            \let | i-n : ltN i (alen S) = true => rewriteI size (and-true {leN 0 i} I.1).2
                  | v : iadd i 1 = {Nat} suc i => until-value {0} {aSize S} hi I.1
-                 | i-small : isNeg i = false => small-of-le {i} {3000} (leN-trans {i} {alen S} {3000} (leN-of-ltN i-n) n-small) idp
+                 | i-small : isNeg i = false => small-of-le {i} {3000} (leN-trans (leN-of-ltN i-n) n-small) idp
                  | positive (c : igt i 0 = true) : ltN 0 i = true => inv (igt-small {i} {0} i-small idp) *> c
                  | before (c : ltN 0 i = true) : isub i 1 = {Nat} natPred i => idec-small {i} c
                  | go (res : Array Ints) (O : Outer S (suc i) res) : Returns (Final S) (again res)
-                     => next res (until-next {0} {aSize S} hi I.1, transport (\lam (z : Nat) => Outer S z res) (inv v) O)
+                     => next res (until-next {0} {aSize S} hi I.1, rewrite v O)
             \in returns-same {Out} {Final S} (outer-rest fuel S i res again) {igt i 0} {S} {i} {isub i 1}
-                  (\lam _ => i-n) (\lam c => transport (\lam (z : Nat) => ltN z (alen S) = true) (inv (before (positive c))) (leN-ltN-trans {natPred i} {i} {alen S} (natPred-le {i}) i-n))
+                  (\lam _ => i-n) (\lam c => rewrite (before (positive c)) (leN-ltN-trans (natPred-le {i}) i-n))
                   (\lam c e => go res
                     (\let i-p : suc (natPred i) = i => suc-natPred-pos (positive c)
                      \in transport (\lam z => Outer S (suc z) res) i-p (outer-skip (pmap (nth S) i-p *> e *> pmap (\lam (z : Nat) => nth S z) (before (positive c))) (transport (\lam z => Outer S z res) (inv i-p) I.2))))
                   (\lam new => inner-ok fuel S A B n-small n-fuel i i-n
                     (\lam p i-p e =>
-                      \let i0 : ltN 0 i = true => transport (\lam z => ltN 0 z = true) (inv i-p) (leN-ltN-trans {0} {p} {suc p} (leN-0 {p}) (ltN-suc p))
+                      \let i0 : ltN 0 i = true => rewrite i-p (leN-ltN-trans {0} {p} {suc p} (leN-0 {p}) (ltN-suc p))
                       \in new (igt-small {i} {0} i-small idp *> i0) (e *> pmap (\lam (z : Nat) => nth S z) (inv (before i0 *> pmap natPred i-p))))
                     res I.2 again go))
           (\lam i res I => until-down {0} {aSize S} hi I.1)
-          (\lam i res I => returns-pure {Out} {Final S} {(res, S)} (idp, transport (\lam (z : Nat) => Outer S z res) (eqN-eq (and-true {leN 0 i} I.1).2 *> natMax-0-l *> size) I.2))
+          (\lam i res I => returns-pure {Out} {Final S} {(res, S)} (idp, rewriteI (eqN-eq (and-true {leN 0 i} I.1).2 *> natMax-0-l *> size) I.2))
           fuel 0 (ilt 0 (aSize S)) nil (until-start {0} {aSize S} idp hi, outer-start)
-          (leN-ltN-trans {until-left (aSize S) 0 (ilt 0 (aSize S))} {alen S} {fuel}
+          (leN-ltN-trans
             (if-cases {Nat} {\lam z => leN z (alen S) = true} (ilt 0 (aSize S)) {natSub (aSize S) 0} {0}
-              (\lam _ => transport (\lam (z : Nat) => leN (natSub (aSize S) 0) z = true) size (natSub-le {aSize S} {0})) (\lam _ => leN-0 {alen S})) n-fuel)
+              (\lam _ => rewriteI size (natSub-le {aSize S} {0})) (\lam _ => leN-0 {alen S})) n-fuel)
 
 -- 3. From the sorted array to `nums`
 
 \func occurs-in {x : Int32} (t : Ints) (m : InList x t) : ltN 0 (occurrences x t) = true \elim t, m
   | y :: t, in-head e => ltN-leN-trans {0} {1} {if (ieq x y) 1 0 Nat.+ occurrences x t} idp
-      (transport (\lam z => leN 1 (z Nat.+ occurrences x t) = true) (inv (if-then {Nat} {_} {1} {0} (transport (\lam z => ieq z y = true) e (eqN-refl {y})))) (leN-plus-r {1} {occurrences x t}))
+      (rewrite (if-then {Nat} {_} {1} {0} (transport (\lam z => ieq z y = true) e (eqN-refl {y}))) (leN-plus-r {1} {occurrences x t}))
   | y :: t, in-tail m => ltN-leN-trans {0} {occurrences x t} {if (ieq x y) 1 0 Nat.+ occurrences x t} (occurs-in t m) (leN-plus-l {if (ieq x y) 1 0} {occurrences x t})
 
 \func in-occurs {x : Int32} (t : Ints) (p : ltN 0 (occurrences x t) = true) : InList x t \elim t
-  | nil => absurd (false/=true p)
-  | y :: t => \case ieq x y \as b, idp : ieq x y = b \with {
+  | nil => contradiction
+  | y :: t => cases (ieq x y arg addPath) \with {
     | true, q => in-head (inv (fin-eqN q))
-    | false, q => in-tail (in-occurs t (transport (\lam z => ltN 0 z = true) (pmap (Nat.+ occurrences x t) (if-else {Nat} {_} {1} {0} q) *> plus-0-l (occurrences x t)) p))
+    | false, q => in-tail (in-occurs t (rewriteI (pmap (Nat.+ occurrences x t) (if-else {Nat} {_} {1} {0} q) *> plus-0-l (occurrences x t)) p))
   }
 
 \func same-in {t u : Ints} (s : SameValues t u) {x : Int32} (m : InList x t) : InList x u
-  => in-occurs u (transport (\lam z => ltN 0 z = true) (s x) (occurs-in t m))
+  => in-occurs u (rewriteI (s x) (occurs-in t m))
 
 -- | Three indices in ascending order whose elements have the sum 0.
 \func Up (S : Arr Int32) (a b c : Nat) : \Type => \Sigma (ltN a b = true) (ltN b c = true) (ltN c (alen S) = true) (Zero S a b c)
@@ -383,15 +388,15 @@
 \func least {S : Arr Int32} (A : Ascending S) {a b c : Nat} (U : Up S a b c) {x : Int32} (m : InList x (triplet S a b c)) : (toZ (nth S a) <=Z toZ x) = true
   => \case m \with {
        | in-head e => leZ-of-eq (pmap toZ e)
-       | in-tail (in-head e) => transport (\lam x => (toZ (nth S a) <=Z toZ x) = true) e (A a b U.1 (ltN-trans {b} {c} {alen S} U.2 U.3))
-       | in-tail (in-tail (in-head e)) => transport (\lam x => (toZ (nth S a) <=Z toZ x) = true) e (A a c (ltN-trans {a} {b} {c} U.1 U.2) U.3)
+       | in-tail (in-head e) => rewriteI e (A a b U.1 (ltN-trans U.2 U.3))
+       | in-tail (in-tail (in-head e)) => rewriteI e (A a c (ltN-trans U.1 U.2) U.3)
        | in-tail (in-tail (in-tail ()))
      }
 
 \func greatest {S : Arr Int32} (A : Ascending S) {a b c : Nat} (U : Up S a b c) {x : Int32} (m : InList x (triplet S a b c)) : (toZ x <=Z toZ (nth S c)) = true
   => \case m \with {
-       | in-head e => transport (\lam x => (toZ x <=Z toZ (nth S c)) = true) e (A a c (ltN-trans {a} {b} {c} U.1 U.2) U.3)
-       | in-tail (in-head e) => transport (\lam x => (toZ x <=Z toZ (nth S c)) = true) e (A b c U.2 U.3)
+       | in-head e => rewriteI e (A a c (ltN-trans U.1 U.2) U.3)
+       | in-tail (in-head e) => rewriteI e (A b c U.2 U.3)
        | in-tail (in-tail (in-head e)) => leZ-of-eq (pmap toZ (inv e))
        | in-tail (in-tail (in-tail ()))
      }
@@ -410,7 +415,7 @@
 \func listed-swap {S : Arr Int32} {res : Array Ints} {i j k : Nat} (L : Listed S res i j k) : Listed S res j i k
   => (L.1, L.2, \lam x => L.3 x *> plus-swap-l (if (ieq x (nth S i)) 1 0) (if (ieq x (nth S j)) 1 0) (occurrences x (nth S k :: nil)))
   \where
-    \func plus-swap-l (a b c : Nat) : a Nat.+ (b Nat.+ c) = b Nat.+ (a Nat.+ c) => inv (plus-assoc a b c) *> pmap (Nat.+ c) (plus-comm a b) *> plus-assoc b a c
+    \lemma plus-swap-l (a b c : Nat) : a Nat.+ (b Nat.+ c) = b Nat.+ (a Nat.+ c) => equation.abMonoid
 
 \func listed-swap' {S : Arr Int32} {res : Array Ints} {i j k : Nat} (L : Listed S res i j k) : Listed S res i k j
   => (L.1, L.2, \lam x => L.3 x *> pmap (if (ieq x (nth S i)) 1 0 Nat.+) (listed-swap.plus-swap-l (if (ieq x (nth S j)) 1 0) (if (ieq x (nth S k)) 1 0) 0))

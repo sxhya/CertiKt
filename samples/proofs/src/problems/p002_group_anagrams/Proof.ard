@@ -5,6 +5,11 @@
 -- 2. The inner loop counts the letters (`Tally`), so the code looks up exactly `key s`.
 -- 3. After each string the map has, under each key, the strings with that key so far, each as often as in `strs`
 --    (`Grouped`). Its values are the groups, whatever their order.
+\import Algebra.Meta (equation, linarith)
+\import Meta (cases)
+\import Paths.Meta (rewrite, rewriteI)
+\import ProofOrder
+\import Arith.Nat (NatSemiring)
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -31,10 +36,10 @@
 
 \func Good (s : KString) : \Set0 => \Sigma (leN s.len 100 = true) (lowercase s = true)
 
-\func swap (a b c : Nat) : a Nat.+ (b Nat.+ c) = b Nat.+ (a Nat.+ c)
-  => inv (plus-assoc a b c) *> pmap (Nat.`+ c) (plus-comm a b) *> plus-assoc b a c
+\lemma swap (a b c : Nat) : a Nat.+ (b Nat.+ c) = b Nat.+ (a Nat.+ c)
+  => equation.abMonoid
 
-\func ltN-0-suc (n : Nat) : ltN 0 (suc n) = true => leN-ltN-trans {0} {n} {suc n} (leN-0 {n}) (ltN-suc n)
+\func ltN-0-suc (n : Nat) : ltN 0 (suc n) = true => ltFromOrder linarith
 
 -- 1. Keys
 
@@ -59,7 +64,7 @@
 
 \func counts-at {a b : KString} (i n : Nat) (e : counts a i n = counts b i n) (j : Nat) (p : ltN j n = true)
   : letters (97 Nat.+ (i Nat.+ j)) a Nat.mod 4294967296 = {Nat} letters (97 Nat.+ (i Nat.+ j)) b Nat.mod 4294967296 \elim n, j
-  | 0, j => absurd (false/=true (inv (ltN-0-right {j}) *> p))
+  | 0, j => ltN-zero-elim {j} p
   | suc n, 0 => pmap (\lam (xs : Array Int32) => first xs) e
   | suc n, suc j => transport (\lam z => letters (97 Nat.+ z) a Nat.mod 4294967296 = {Nat} letters (97 Nat.+ z) b Nat.mod 4294967296) (plus-suc-l i j)
                       (counts-at (suc i) n (pmap (\lam (xs : Array Int32) => listTail xs) e) j p)
@@ -71,8 +76,8 @@
 \func letters-le (c : Nat) (s : KString) : leN (letters c s) s.len = true \elim s
   | nil => idp
   | d :: s => if-cases {Nat} {\lam z => leN (z Nat.+ letters c s) (suc s.len) = true} (eqN c d) {1} {0}
-      (\lam _ => transport (\lam z => leN z (suc s.len) = true) (inv (plus-1-l (letters c s))) (letters-le c s))
-      (\lam _ => transport (\lam z => leN z (suc s.len) = true) (inv (plus-0-l (letters c s))) (leN-step {letters c s} {s.len} (letters-le c s)))
+      (\lam _ => rewrite (plus-1-l (letters c s)) (letters-le c s))
+      (\lam _ => rewrite (plus-0-l (letters c s)) (leN-step {letters c s} {s.len} (letters-le c s)))
 
 -- | A lowercase string has no other characters.
 \func letters-other (c : Nat) (s : KString) (low : lowercase s = true) (o : (leN 97 c and leN c 122) = false) : letters c s = 0 \elim s
@@ -109,15 +114,15 @@
 
 \func tally-index {c : Char16} (l : leN 97 c = true) (h : leN c 122 = true) : \Sigma (csub c 97 = {Nat} natSub c 97) (ltN (csub c 97) 26 = true)
   => \let e : csub c 97 = {Nat} natSub c 97 => csub-small {c} {97} l
-     \in (e, transport (\lam (z : Nat) => ltN z 26 = true) (inv e) (leN-ltN-trans {natSub c 97} {natSub 122 97} {26} (natSub-mono-l {c} {122} {97} h) idp))
+     \in (e, rewrite e (leN-ltN-trans {natSub c 97} {natSub 122 97} {26} (natSub-mono-l {c} {122} {97} h) idp))
 
 \func counting-next {a n : Nat} {s rest : KString} {c : Char16} {count : Arr Int32} (T : Counting a n s (c :: rest) count) (i : Int32) (i-n : ltN i n = true) (c-i : a Nat.+ i = c)
   (up : iadd (nth count i) 1 = {Nat} suc (nth count i)) : Counting a n s rest (aset count i (iadd (nth count i) 1))
   => \let v : Int32 => nth count i
      \in (alen-aset count i (iadd v 1) *> T.1,
-         \lam j p => \case eqN i j \as b, idp : eqN i j = b \with {
+         \lam j p => cases (eqN i j arg addPath) \with {
            | true, e => \let e' : i = {Nat} j => eqN-eq e
-                        \in transport (\lam j => nth (aset count i (iadd v 1)) j Nat.+ letters (a Nat.+ j) rest = letters (a Nat.+ j) s) e'
+                        \in rewriteI e'
                              (pmap {Int32} {Nat} (\lam (z : Int32) => z Nat.+ letters (a Nat.+ i) rest) (nth-aset-same count i (iadd v 1))
                                *> pmap (Nat.`+ letters (a Nat.+ i) rest) up *> plus-suc-l v _
                                *> inv (pmap (v Nat.+) (pmap (Nat.`+ letters (a Nat.+ i) rest) (if-then {Nat} {eqN (a Nat.+ i) c} {1} {0} (pmap (\lam z => eqN z c) c-i *> eqN-refl {c})) *> plus-1-l _))
@@ -130,12 +135,12 @@
     \func apart {a i j c : Nat} (c-i : a Nat.+ i = c) (ne : eqN i j = false) : eqN (a Nat.+ j) c = false
       => \case eqN (a Nat.+ j) c \as b, idp : eqN (a Nat.+ j) c = b \return b = false \with {
            | false, _ => idp
-           | true, e => absurd (false/=true (inv ne *> transport (\lam z => eqN i z = true) (plus-cancel-l a (c-i *> inv (eqN-eq e))) (eqN-refl {i})))
+           | true, e => absurd (false/=true (inv ne *> rewriteI (plus-cancel-l a (c-i *> inv (eqN-eq e))) (eqN-refl {i})))
          }
 
 \func counting-le {a n : Nat} {s rest : KString} {count : Arr Int32} (T : Counting a n s rest count) (i : Nat) (i-n : ltN i n = true) : leN (nth count i) s.len = true
   => leN-trans {nth count i} {letters (a Nat.+ i) s} {s.len}
-       (transport (\lam z => leN (nth count i) z = true) (T.2 i i-n) (leN-plus-r {nth count i} {letters (a Nat.+ i) rest})) (letters-le (a Nat.+ i) s)
+       (rewriteI (T.2 i i-n) (leN-plus-r {nth count i} {letters (a Nat.+ i) rest})) (letters-le (a Nat.+ i) s)
 
 \func tally-next {s rest : KString} {c : Char16} {count : Arr Int32} (g : Good s) (T : Tally s (c :: rest) count)
   : Tally s rest (aset count (csub c 97) (iadd (nth count (csub c 97)) 1))

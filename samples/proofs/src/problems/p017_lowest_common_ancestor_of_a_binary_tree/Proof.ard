@@ -1,6 +1,12 @@
 -- Proofs about problem 017: the contract and the termination of lowestCommonAncestor, from the goals
 -- kt2ard generated for them (SolutionGoals), and the statement of problem.md (Spec), from those.
 
+\import Kt.Arrays (fin-eqN)
+\import Algebra.Meta (cong)
+\import Logic.Meta (contradiction)
+\import Meta (cases)
+\import Paths.Meta (rewrite, rewriteI)
+\import Kt.Arith (eqN-refl \as nat-eq-refl, eqN-eq \as from-eqN)
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -22,46 +28,33 @@
 
 \func just-inj {A : \Type} {a b : A} (e : just a = just b) : a = b => pmap (fromJust a) e
 
-\func eqN-refl (a : Nat) : eqN a a = true \elim a
-  | 0 => idp
-  | suc a => eqN-refl a
+\func eqN-refl (a : Nat) : eqN a a = true => nat-eq-refl {a}
 
-\func eqN-eq {a b : Nat} (e : eqN a b = true) : a = b \elim a, b
-  | 0, 0 => idp
-  | 0, suc _ => absurd (false/=true e)
-  | suc _, 0 => absurd (false/=true e)
-  | suc a, suc b => pmap suc (eqN-eq e)
+\func eqN-eq {a b : Nat} (e : eqN a b = true) : a = b => from-eqN e
 
 -- | Two nodes whose values `ieq` tells apart are different.
 \func val-ne {n a : TreeNode} (c : ieq (TreeNode.val n) (TreeNode.val a) = false) (e : a = n) : Empty
-  => false/=true (inv c *> transport (\lam z => ieq (TreeNode.val n) (TreeNode.val z) = true) (inv e) (eqN-refl (TreeNode.val n)))
+  => false/=true (inv c *> rewrite e (eqN-refl (TreeNode.val n)))
 
-\func or3-2 (a : Bool) {b c : Bool} (e : b = true) : a or b or c = true \elim a
-  | true => idp
-  | false => transport (\lam x => x or c = true) (inv e) idp
+\func or3-2 (a : Bool) {b c : Bool} (e : b = true) : a or b or c = true => rewrite e (cases a idp)
 
-\func or3-3 (a b : Bool) {c : Bool} (e : c = true) : a or b or c = true \elim a, b
-  | true, _ => idp
-  | false, true => idp
-  | false, false => e
+\func or3-3 (a b : Bool) {c : Bool} (e : c = true) : a or b or c = true => rewrite e (cases (a, b) idp)
 
 \func or3-congr {a a' b b' c c' : Bool} (p : a = a') (q : b = b') (r : c = c') : a or b or c = a' or b' or c'
-  => path (\lam i => (p @ i) or (q @ i) or (r @ i))
+  => cong
 
 -- Nodes and values
 
-\func has-congr (t : Maybe TreeNode) {a b : Int32} (e : ieq a b = true) : hasValue t a = hasValue t b \elim t
-  | nothing => idp
-  | just (mkTreeNode v l r) => or3-congr (pmap (eqN v) (eqN-eq e)) (has-congr l e) (has-congr r e)
+\func has-congr (t : Maybe TreeNode) {a b : Int32} (e : ieq a b = true) : hasValue t a = hasValue t b => rewrite (fin-eqN {4294967296} {a} {b} e) idp
 
 -- | The value of a node of a tree is in the tree.
 \func sub-has {t : Maybe TreeNode} {s : TreeNode} (h : Sub t s) : hasValue t (TreeNode.val s) = true \elim h
-  | subRoot e => transport (\lam t' => hasValue t' (TreeNode.val s) = true) (inv e) (here s)
-  | subLeft {n} e h' => transport (\lam t' => hasValue t' (TreeNode.val s) = true) (inv e) (inLeft n (sub-has h'))
-  | subRight {n} e h' => transport (\lam t' => hasValue t' (TreeNode.val s) = true) (inv e) (inRight n (sub-has h'))
+  | subRoot e => rewrite e (here s)
+  | subLeft {n} e h' => rewrite e (inLeft n (sub-has h'))
+  | subRight {n} e h' => rewrite e (inRight n (sub-has h'))
   \where {
     \func here (s : TreeNode) : hasValue (just s) (TreeNode.val s) = true \elim s
-      | mkTreeNode v l r => transport (\lam x => x or hasValue l v or hasValue r v = true) (inv (eqN-refl v)) idp
+      | mkTreeNode v l r => rewrite (eqN-refl v) idp
 
     \func inLeft (n : TreeNode) {x : Int32} (e : hasValue (TreeNode.left n) x = true) : hasValue (just n) x = true \elim n
       | mkTreeNode v l r => or3-2 (ieq v x) e
@@ -73,10 +66,10 @@
 -- | A value in a tree is the value of one of its nodes.
 \func has-sub (t : Maybe TreeNode) {x : Int32} (e : hasValue t x = true)
   : \Sigma (s : TreeNode) (Sub t s) (ieq (TreeNode.val s) x = true) \elim t
-  | nothing => absurd (false/=true e)
-  | just (mkTreeNode v l r) => \case ieq v x \as b, idp : ieq v x = b \with {
+  | nothing => contradiction
+  | just (mkTreeNode v l r) => cases (ieq v x arg addPath) \with {
     | true, ev => (mkTreeNode v l r, subRoot idp, ev)
-    | false, ev => \case hasValue l x \as b', idp : hasValue l x = b' \with {
+    | false, ev => cases (hasValue l x arg addPath) \with {
       | true, el => \let s => has-sub l el \in (s.1, subLeft idp s.2, s.3)
       | false, el =>
         \let s => has-sub r (transport (\lam z => z or hasValue r x = true) el
@@ -93,13 +86,13 @@
 -- | A node of a tree is its root or a node of a subtree.
 \func sub-cases {n x : TreeNode} (h : Sub (just n) x) : Or (x = n) (Or (Sub (TreeNode.left n) x) (Sub (TreeNode.right n) x)) \elim h
   | subRoot e => inl (inv (just-inj e))
-  | subLeft e h' => inr (inl (transport (\lam m => Sub (TreeNode.left m) x) (inv (just-inj e)) h'))
-  | subRight e h' => inr (inr (transport (\lam m => Sub (TreeNode.right m) x) (inv (just-inj e)) h'))
+  | subLeft e h' => inr (inl (rewrite (just-inj e) h'))
+  | subRight e h' => inr (inr (rewrite (just-inj e) h'))
 
 -- | Whether `a` is a node of the tree is decidable, by looking for its value.
 \func node-dec {t : Maybe TreeNode} {a : TreeNode} (o : OnlyWithValue t a) : Or (Sub t a) (Not (Sub t a))
-  => \case hasValue t (TreeNode.val a) \as b, idp : hasValue t (TreeNode.val a) = b \with {
-    | true, e => \let s => has-sub t e \in inl (transport (Sub t) (o s.1 s.2 s.3) s.2)
+  => cases (hasValue t (TreeNode.val a) arg addPath) \with {
+    | true, e => \let s => has-sub t e \in inl (rewriteI (o s.1 s.2 s.3) s.2)
     | false, e => inr (\lam h => false/=true (inv e *> sub-has h))
   }
 
@@ -120,10 +113,10 @@
   }
   \where {
     \func atX {x y n : TreeNode} (e : ieq (TreeNode.val x) (TreeNode.val y) = true) (xe : x = n) : ieq (TreeNode.val n) (TreeNode.val y) = true
-      => transport (\lam z => ieq (TreeNode.val z) (TreeNode.val y) = true) xe e
+      => rewriteI xe e
 
     \func atY {x y n : TreeNode} (e : ieq (TreeNode.val x) (TreeNode.val y) = true) (ye : y = n) : ieq (TreeNode.val x) (TreeNode.val n) = true
-      => transport (\lam z => ieq (TreeNode.val x) (TreeNode.val z) = true) ye e
+      => rewriteI ye e
   }
 
 \func uv-left {n : TreeNode} (u : UniqueValues (just n)) : UniqueValues (TreeNode.left n) \elim n
@@ -144,10 +137,10 @@
   }
 
 \func node-of {root p : Maybe TreeNode} {p' : TreeNode} (pe : p = just p') (i : IsNode root p) : Sub root p'
-  => transport (Sub root) (just-inj (inv i.2 *> pe)) i.3
+  => rewriteI (just-inj (inv i.2 *> pe)) i.3
 
 \func not-in-nothing {root m : Maybe TreeNode} (re : root = nothing) (i : IsNode root m) : Empty
-  => sub-nothing (transport (\lam t => Sub t i.1) re i.3)
+  => sub-nothing (rewriteI re i.3)
 
 -- The precondition
 
@@ -238,12 +231,12 @@
   => (\lam ip iq => (n, idp, (subRoot re, transport (\lam t => IsNode t p) re ip, transport (\lam t => IsNode t q) re iq,
         \lam c ch dp dq => \let | sp => node-of pe dp | sq => node-of qe dq \in \case ch \with {
           | inl e => \case inR \with {
-            | inl r => disjoint u (transport (\lam t => Sub t p') (inv e) sp) r
-            | inr r => disjoint u (transport (\lam t => Sub t q') (inv e) sq) r
+            | inl r => disjoint u (rewrite e sp) r
+            | inr r => disjoint u (rewrite e sq) r
           }
           | inr e => \case inL \with {
-            | inl l => disjoint u l (transport (\lam t => Sub t p') (inv e) sp)
-            | inr l => disjoint u l (transport (\lam t => Sub t q') (inv e) sq)
+            | inl l => disjoint u l (rewrite e sp)
+            | inr l => disjoint u l (rewrite e sq)
           }
         })),
       \lam ip nq => absurd (\case inL, inR \with {
@@ -277,7 +270,7 @@
 -- | A node of the tree other than the root, and not in one subtree, is in the other.
 \func other-side {root : Maybe TreeNode} {n x : TreeNode} (re : root = just n) (c : ieq (TreeNode.val n) (TreeNode.val x) = false)
   (s : Sub root x) : Or (Sub (TreeNode.left n) x) (Sub (TreeNode.right n) x)
-  => \case sub-cases (transport (\lam t => Sub t x) re s) \with {
+  => \case sub-cases (rewriteI re s) \with {
     | inl xe => absurd (val-ne c xe)
     | inr side => side
   }
@@ -345,8 +338,8 @@
   | pre20'3 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post => pre-sub root!-is pre uv-right (\lam h => subRight root!-is h)
   | ret21'3 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c21'1 => split-goal pre root!-is p!-is q!-is r19-post r20-post (not-true c21) (not-true c21'1)
   | ret22'12 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c21'1 c22 => absurd (false/=true (inv (not-true c21) *> c22))
-  | ret22'13 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c21'1 c22 => keep-left pre root!-is p!-is q!-is c17'1 c17'3 r19-post (transport (lowestCommonAncestor-post (TreeNode.right root!) p q) (is-nothing (not-false c21'1)) r20-post)
-  | ret22'14 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c22 => keep-right pre root!-is p!-is q!-is c17'1 c17'3 (transport (lowestCommonAncestor-post (TreeNode.left root!) p q) (is-nothing c22) r19-post) r20-post
+  | ret22'13 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c21'1 c22 => keep-left pre root!-is p!-is q!-is c17'1 c17'3 r19-post (rewriteI (is-nothing (not-false c21'1)) r20-post)
+  | ret22'14 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c22 => keep-right pre root!-is p!-is q!-is c17'1 c17'3 (rewriteI (is-nothing c22) r19-post) r20-post
   | ret22'15 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c22 => absurd (false/=true (inv c22 *> not-false c21))
 
 \func lowestCommonAncestor-proof : lowestCommonAncestor-contract => lowestCommonAncestor-sound lca-goals lca-termination-goals
@@ -354,12 +347,12 @@
 -- Termination: every call is on a smaller tree
 
 \func nodeCount-left {node : Maybe TreeNode} {n : TreeNode} (e : node = just n) : ltN (nodeCount (TreeNode.left n)) (nodeCount node) = true
-  => transport (\lam t => ltN (nodeCount (TreeNode.left n)) (nodeCount t) = true) (inv e) (at n)
+  => rewrite e (at n)
   \where \func at (n : TreeNode) : ltN (nodeCount (TreeNode.left n)) (nodeCount (just n)) = true \elim n
     | mkTreeNode _ l r => ltN-plus-l (nodeCount l) (nodeCount r)
 
 \func nodeCount-right {node : Maybe TreeNode} {n : TreeNode} (e : node = just n) : ltN (nodeCount (TreeNode.right n)) (nodeCount node) = true
-  => transport (\lam t => ltN (nodeCount (TreeNode.right n)) (nodeCount t) = true) (inv e) (at n)
+  => rewrite e (at n)
   \where \func at (n : TreeNode) : ltN (nodeCount (TreeNode.right n)) (nodeCount (just n)) = true \elim n
     | mkTreeNode _ l r => ltN-plus-r (nodeCount l) (nodeCount r)
 

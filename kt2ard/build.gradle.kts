@@ -94,6 +94,7 @@ tasks.register<JavaExec>("checkSamples") {
     // Up to date when nothing it reads has changed: kt2ard, the problems, the proofs, the library.
     inputs.dir(samplesDir).withPropertyName("problems")
     inputs.files(arendLibrary(repoDir.dir("samples/proofs"))).withPropertyName("proofs")
+    inputs.files(repoDir.file("arend-lib.zip")).withPropertyName("arendLib")
     inputs.files(arendLibrary(repoDir.dir("samples/kt2ard-samples"))).withPropertyName("generated")
     inputs.files(arendLibrary(kotlinSharedDir)).withPropertyName("kotlinShared")
     inputs.property("selection", problems)

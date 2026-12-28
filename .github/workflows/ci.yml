@@ -22,27 +22,29 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore the Arend CLI
+      - name: Restore the Arend CLI and proof library
         id: arend-cache
         uses: actions/cache@v4
         with:
-          path: ~/arend-cli/arend.jar
-          key: arend-cli-${{ env.AREND_COMMIT }}
+          path: ~/arend-cli
+          key: arend-cli-and-lib-${{ env.AREND_COMMIT }}
 
-      - name: Build the Arend CLI
+      - name: Build the Arend CLI and proof library
         if: steps.arend-cache.outputs.cache-hit != 'true'
         run: |
           git clone --filter=blob:none https://github.com/arend-lang/Arend.git "$RUNNER_TEMP/arend"
           git -C "$RUNNER_TEMP/arend" checkout "$AREND_COMMIT"
-          (cd "$RUNNER_TEMP/arend" && ./gradlew --no-daemon :cli:jarDep)
+          (cd "$RUNNER_TEMP/arend" && ./gradlew --no-daemon :cli:jarDep :arend-lib:meta:libZip)
           mkdir -p ~/arend-cli
           cp "$RUNNER_TEMP"/arend/cli/build/libs/cli-*-full.jar ~/arend-cli/arend.jar
+          cp "$RUNNER_TEMP/arend/arend-lib/meta/build/distributions/arend-lib.zip" ~/arend-cli/
 
-      - name: Put arend on the PATH
+      - name: Install arend and arend-lib
         run: |
           printf '#!/bin/sh\nexec java -Xmx8g -jar %s "$@"\n' "$HOME/arend-cli/arend.jar" > ~/arend-cli/arend
           chmod +x ~/arend-cli/arend
           echo "$HOME/arend-cli" >> "$GITHUB_PATH"
+          cp ~/arend-cli/arend-lib.zip .
 
       # Unit tests, kotlin-shared's Arend tests, and the samples: JVM runs, translation, the check
       # that samples/kt2ard-samples is current, and Arend on the generated code and the proofs.

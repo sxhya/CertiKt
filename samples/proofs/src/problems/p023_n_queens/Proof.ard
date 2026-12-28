@@ -7,6 +7,12 @@
 --    go on from there, each once, and restores the board and the sets (`Post`, `backtrack-ok`, by induction on fuel).
 --    Its loop has found those with the queen of `row` before the column `col` (`Part`). The code skips a
 --    column exactly if a queen there is attacked.
+\import Algebra.Meta (linarith)
+\import Arith.Nat (NatSemiring)
+\import Logic.Meta (contradiction)
+\import Meta (cases, using)
+\import Paths.Meta (rewrite, rewriteI)
+\import ProofOrder
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -66,7 +72,7 @@
           | false, q => absurd (false/=true (pmap (\lam (z : Nat) => eqN z 81) (inv (pmap (\lam (z : Char16) => (z : Nat)) (line-at n c j p *> if-else q)) *> e)))
         }))
        (\lam p => absurd (false/=true (pmap (\lam (z : Nat) => eqN z 81)
-          (inv (pmap (\lam (z : Char16) => (z : Nat)) (sAt-outside (line n c) j (transport (\lam z => leN z j = true) (inv (squares-len n 0 c)) p))) *> e))))
+          (inv (pmap (\lam (z : Char16) => (z : Nat)) (sAt-outside (line n c) j (rewrite (squares-len n 0 c) p))) *> e))))
 
 \func line-has {n c : Nat} (p : ltN c n = true) : sAt (line n c) c = {Nat} 81
   => pmap (\lam (z : Char16) => (z : Nat)) (line-at n c c p *> if-then (eqN-refl {c}))
@@ -81,7 +87,7 @@
   | suc m => pmap suc (lines-len n m (suc i) q)
 
 \func lines-at (n m i : Nat) (q : Columns) (r : Nat) (p : ltN r m = true) : listAt (lines n m i q) r = just (line n (q (i Nat.+ r))) \elim m, r
-  | 0, r => absurd (false/=true (inv (ltN-0-right {r}) *> p))
+  | 0, r => ltN-zero-elim {r} p
   | suc m, 0 => idp
   | suc m, suc r => lines-at n m (suc i) q r p *> pmap (\lam z => just (line n (q z))) (plus-suc-l i r)
 
@@ -92,13 +98,13 @@
 
 \func board-ext (a b : Board) (e : a.len = {Nat} b.len) (h : \Pi (r : Nat) -> ltN r a.len = true -> listAt a r = listAt b r) : a = b \elim a, b
   | nil, nil => idp
-  | nil, _ :: _ => absurd (suc/=0 (inv e))
-  | _ :: _, nil => absurd (suc/=0 e)
+  | nil, _ :: _ => contradiction
+  | _ :: _, nil => contradiction
   | x :: a, y :: b => list-cons-eq (just-eq (h 0 (leN-to-ltN {0} {suc a.len} (leN-suc-suc {0} {a.len} (leN-0 {a.len})))))
       (board-ext a b (pmap natPred e) (\lam r p => h (suc r) p))
 
 \func row-of-at (b : Board) (r : Nat) {s : KString} (e : listAt b r = just s) : row-at b r = s \elim b, r
-  | nil, _ => absurd (nothing/=just e)
+  | nil, _ => contradiction
   | x :: b, 0 => just-eq e
   | x :: b, suc r => row-of-at b r e
 
@@ -107,7 +113,7 @@
 
 \func row-outside (b : Board) (r : Nat) (p : leN b.len r = true) : row-at b r = nil \elim b, r
   | nil, _ => idp
-  | x :: b, 0 => absurd (false/=true p)
+  | x :: b, 0 => contradiction
   | x :: b, suc r => row-outside b r p
 
 -- | In the first `m` rows the queens are on the board and do not attack each other.
@@ -123,14 +129,14 @@
 
 \func board-queen {n : Nat} {q : Columns} {r c : Nat} (e : Queen (board-of n q) r c) : \Sigma (ltN r n = true) (c = q r)
   => ltN-cases r n
-       (\lam p => (p, (line-queen {n} {q r} {c} (transport (\lam (s : KString) => sAt s c = {Nat} 81) (row-of-at (board-of n q) r (board-at n q r p)) e)).2))
+       (\lam p => (p, (line-queen {n} {q r} {c} (rewriteI (row-of-at (board-of n q) r (board-at n q r p)) e)).2))
        (\lam p => absurd (false/=true (pmap (\lam (z : Nat) => eqN z 81)
-          (transport (\lam (s : KString) => sAt s c = {Nat} 81) (row-outside (board-of n q) r (transport (\lam z => leN z r = true) (inv (lines-len n n 0 q)) p)) e))))
+          (transport (\lam (s : KString) => sAt s c = {Nat} 81) (row-outside (board-of n q) r (rewrite (lines-len n n 0 q) p)) e))))
 
 \func squares-none (n i c : Nat) (p : ltN c i = true) : queens-in (squares n i c) = 0 \elim n
   | 0 => idp
-  | suc n => \let ne : eqN i c = false => eqN-sym {i} {c} *> eqN-ltN {c} {i} p
-             \in pmap (\lam b => (if (eqN (if {Char16} b 81 46) 81) 1 0) Nat.+ queens-in (squares n (suc i) c)) ne *> plus-0-l _ *> squares-none n (suc i) c (ltN-step {c} {i} p)
+  | suc n => \let ne : eqN i c = false => eqN-sym {i} {c} *> eqN-ltN p
+             \in pmap (\lam b => (if (eqN (if {Char16} b 81 46) 81) 1 0) Nat.+ queens-in (squares n (suc i) c)) ne *> plus-0-l _ *> squares-none n (suc i) c (ltN-step p)
 
 \func squares-one (n i c : Nat) (p : leN i c = true) (q : ltN c (i Nat.+ n) = true) : queens-in (squares n i c) = 1 \elim n
   | 0 => absurd (false/=true (inv (leN-elim {i} {c} p) *> q))
@@ -138,13 +144,13 @@
     | true, e => pmap (\lam b => (if (eqN (if {Char16} b 81 46) 81) 1 0) Nat.+ queens-in (squares n (suc i) c)) e
         *> pmap (1 Nat.+) (squares-none n (suc i) c (transport (\lam z => ltN z (suc i) = true) (eqN-eq e) (ltN-suc i)))
     | false, e => pmap (\lam b => (if (eqN (if {Char16} b 81 46) 81) 1 0) Nat.+ queens-in (squares n (suc i) c)) e *> plus-0-l _
-        *> squares-one n (suc i) c (ltN-to-leN (leN-neq-lt p e)) (transport (\lam z => ltN c z = true) (inv (plus-suc-l i n)) q)
+        *> squares-one n (suc i) c (ltN-to-leN (leN-neq-lt p e)) (rewrite (plus-suc-l i n) q)
   }
 
 \func lines-queens (n m i : Nat) (q : Columns) (h : \Pi (r : Nat) -> ltN r (i Nat.+ m) = true -> ltN (q r) n = true) : queens (lines n m i q) = m \elim m
   | 0 => idp
-  | suc m => pmap2 (Nat.+) (squares-one n 0 (q i) (leN-0 {q i}) (transport (\lam z => ltN (q i) z = true) (inv (plus-0-l n)) (h i (ltN-plus-left {i} {0} {suc m} (leN-to-ltN {0} {suc m} (leN-suc-suc {0} {m} (leN-0 {m})))))))
-                     (lines-queens n m (suc i) q (\lam r p => h r (transport (\lam z => ltN r z = true) (plus-suc-l i m) p)))
+  | suc m => pmap2 (Nat.+) (squares-one n 0 (q i) (leN-0 {q i}) (rewrite (plus-0-l n) (h i (ltN-plus-left {i} {0} {suc m} (leN-to-ltN {0} {suc m} (leN-suc-suc {0} {m} (leN-0 {m})))))))
+                     (lines-queens n m (suc i) q (\lam r p => h r (rewriteI (plus-suc-l i m) p)))
              *> plus-1-l m
 
 \func safe-placement {n : Nat} {q : Columns} (S : Safe n n q) : Placement n (board-of n q)
@@ -152,15 +158,15 @@
      \in (lines-len n n 0 q, \lam r p => pmap (\lam (s : KString) => s.len) (row r p) *> squares-len n 0 (q r),
           \lam r c rn cn =>
             \let e : sAt (row-at (board-of n q) r) c = if {Char16} (eqN c (q r)) 81 46 => pmap (\lam (s : KString) => sAt s c) (row r rn) *> line-at n (q r) c cn
-            \in \case eqN c (q r) \as b, idp : eqN c (q r) = b \with {
+            \in cases (eqN c (q r) arg addPath) \with {
               | true, x => inr (pmap (\lam (z : Char16) => (z : Nat)) (e *> if-then x))
               | false, x => inl (pmap (\lam (z : Char16) => (z : Nat)) (e *> if-else x))
             },
-          lines-queens n n 0 q (\lam r p => S.1 r (transport (\lam z => ltN r z = true) (plus-0-l n) p)),
+          lines-queens n n 0 q (\lam r p => S.1 r (rewriteI (plus-0-l n) p)),
           \lam r c r' c' x y a =>
             \let | u => board-queen {n} {q} {r} {c} x | v => board-queen {n} {q} {r'} {c'} y
-                 | a' : Attack r (q r) r' (q r') => transport (\lam c => Attack r c r' (q r')) u.2 (transport (\lam c' => Attack r c r' c') v.2 a)
-            \in \case eqN r r' \as b, idp : eqN r r' = b \with {
+                 | a' : Attack r (q r) r' (q r') => rewriteI (u.2, v.2) a
+            \in cases (eqN r r' arg addPath) \with {
               | true, e => (eqN-eq e, u.2 *> pmap q (eqN-eq e) *> inv v.2)
               | false, e => ltN-cases r r' (\lam p => absurd (S.2 r r' p v.1 a'))
                   (\lam p => absurd (S.2 r' r (leN-neq-lt p (eqN-sym {r'} {r} *> e)) u.1 (attack-sym a')))
@@ -174,21 +180,21 @@
   | c :: s => if (eqN c 81) 0 (suc (find s))
 
 \func find-ok (s : KString) (p : ltN 0 (queens-in s) = true) : \Sigma (ltN (find s) s.len = true) (sAt s (find s) = {Nat} 81) \elim s
-  | nil => absurd (false/=true p)
+  | nil => contradiction
   | c :: s => \case eqN c 81 \as b, idp : eqN c 81 = b \return \Sigma (ltN (if b 0 (suc (find s))) (suc s.len) = true) (sAt (c :: s) (if b 0 (suc (find s))) = {Nat} 81) \with {
     | true, e => (leN-to-ltN {0} {suc s.len} (leN-suc-suc {0} {s.len} (leN-0 {s.len})), eqN-eq e)
-    | false, e => \let r => find-ok s (transport (\lam z => ltN 0 z = true) (pmap (\lam b => (if b 1 0) Nat.+ queens-in s) e *> plus-0-l _) p) \in (r.1, r.2)
+    | false, e => \let r => find-ok s (rewriteI (pmap (\lam b => (if b 1 0) Nat.+ queens-in s) e *> plus-0-l _) p) \in (r.1, r.2)
   }
 
 -- | Two queens in a row are in two columns.
 \func two-queens (s : KString) (p : leN 2 (queens-in s) = true) : \Sigma (c c' : Nat) (Not (c = c')) (sAt s c = {Nat} 81) (sAt s c' = {Nat} 81) \elim s
-  | nil => absurd (false/=true p)
-  | c :: s => \case eqN c 81 \as b, idp : eqN c 81 = b \with {
+  | nil => contradiction
+  | c :: s => cases (eqN c 81 arg addPath) \with {
     | true, e =>
-        \let | q : leN 2 (suc (queens-in s)) = true => transport (\lam z => leN 2 z = true) (pmap (\lam b => (if b 1 0) Nat.+ queens-in s) e *> plus-1-l (queens-in s)) p
-             | r => find-ok s (leN-to-ltN {0} {queens-in s} q)
+        \let | q : leN 2 (suc (queens-in s)) = true => rewriteI (pmap (\lam b => (if b 1 0) Nat.+ queens-in s) e *> plus-1-l (queens-in s)) p
+             | r => find-ok s (leN-to-ltN q)
         \in (0, suc (find s), \lam e => suc/=0 (inv e), eqN-eq e, r.2)
-    | false, e => \let r => two-queens s (transport (\lam z => leN 2 z = true) (pmap (\lam b => (if b 1 0) Nat.+ queens-in s) e *> plus-0-l _) p)
+    | false, e => \let r => two-queens s (rewriteI (pmap (\lam b => (if b 1 0) Nat.+ queens-in s) e *> plus-0-l _) p)
                   \in (suc r.1, suc r.2, \lam e => r.3 (pmap natPred e), r.4, r.5)
   }
 
@@ -196,28 +202,28 @@
 
 \func queens-le (b : Board) (o : OneAtMost b) : leN (queens b) b.len = true \elim b
   | nil => idp
-  | s :: b => transport (\lam z => leN (queens-in s Nat.+ queens b) z = true) (plus-1-l b.len)
+  | s :: b => rewriteI (plus-1-l b.len)
       (leN-plus {queens-in s} {1} {queens b} {b.len} (o 0 (leN-to-ltN {0} {suc b.len} (leN-suc-suc {0} {b.len} (leN-0 {b.len})))) (queens-le b (\lam r p => o (suc r) p)))
 
 \func each-one (b : Board) (o : OneAtMost b) (e : queens b = b.len) (r : Nat) (p : ltN r b.len = true) : ltN 0 (queens-in (row-at b r)) = true \elim b, r
-  | nil, r => absurd (false/=true (inv (ltN-0-right {r}) *> p))
+  | nil, r => ltN-zero-elim {r} p
   | s :: b, r =>
       \let | o' : OneAtMost b => \lam r p => o (suc r) p
            | rest => queens-le b o'
            | one : queens-in s = 1 => \case ltN-suc-cases {queens-in s} {1} (leN-ltN-trans {queens-in s} {1} {2} (o 0 (leN-to-ltN {0} {suc b.len} (leN-suc-suc {0} {b.len} (leN-0 {b.len})))) idp) \with {
                | inl q => \let z : queens-in s = 0 => leN-0-eq (ltN-leN-pred {queens-in s} {1} {0} q idp)
                           \in absurd (false/=true (inv (ltN-irrefl {b.len}) *> leN-to-ltN {b.len} {b.len}
-                                (transport (\lam z => leN z b.len = true) (inv (plus-0-l (queens b)) *> pmap (Nat.+ queens b) (inv z) *> e) rest)))
+                                (rewriteI (inv (plus-0-l (queens b)) *> pmap (Nat.+ queens b) (inv z) *> e) rest)))
                | inr q => q
              }
       \in each-row b o' (plus-cancel-l 1 (pmap (Nat.+ queens b) (inv one) *> e *> inv (plus-1-l b.len))) one r p
   \where
     \func each-row {s : KString} (b : Board) (o : OneAtMost b) (e : queens b = b.len) (one : queens-in s = 1) (r : Nat) (p : ltN r (suc b.len) = true) : ltN 0 (queens-in (row-at (s :: b) r)) = true \elim r
-      | 0 => transport (\lam z => ltN 0 z = true) (inv one) idp
+      | 0 => rewrite one idp
       | suc r => each-one b o e r p
 
 \func placement-safe {n : Nat} {b : Board} (P : Placement n b) : \Sigma (q : Columns) (b = board-of n q) (Safe n n q)
-  => \let | in-b {r : Nat} (p : ltN r n = true) : ltN r b.len = true => transport (\lam z => ltN r z = true) (inv P.1) p
+  => \let | in-b {r : Nat} (p : ltN r n = true) : ltN r b.len = true => rewrite P.1 p
           | o : OneAtMost b => \lam r _ => ltN-cases (queens-in (row-at b r)) 2 (\lam p => ltN-leN-pred {_} {2} {1} p idp)
               (\lam p => \let t => two-queens (row-at b r) p \in absurd (t.3 (P.5 r t.1 r t.2 t.4 t.5 (same-row idp)).2))
           | q : Columns => \lam r => find (row-at b r)
@@ -225,8 +231,8 @@
           | row (r : Nat) (p : ltN r n = true) : row-at b r = line n (q r)
               => \let len => P.2 r p
                  \in sAt-ext (row-at b r) (line n (q r)) (len *> inv (squares-len n 0 (q r))) (\lam c c-len =>
-                      \let c-n : ltN c n = true => transport (\lam z => ltN c z = true) len c-len
-                      \in fin-eqN {65536} (\case eqN c (q r) \as x, idp : eqN c (q r) = x \with {
+                      \let c-n : ltN c n = true => rewriteI len c-len
+                      \in fin-eqN (cases (eqN c (q r) arg addPath) \with {
                         | true, e => transport2 (pmap (\lam z => (sAt (row-at b r) z : Nat)) (eqN-eq e) *> (queen r p).2) (pmap (\lam (z : Char16) => (z : Nat)) (line-at n (q r) c c-n *> if-then e))
                         | false, e => \case P.3 r c p c-n \with {
                           | inl d => transport2 d (pmap (\lam (z : Char16) => (z : Nat)) (line-at n (q r) c c-n *> if-else e))
@@ -234,17 +240,17 @@
                         }
                       }))
      \in (q, board-ext b (board-of n q) (P.1 *> inv (lines-len n n 0 q)) (\lam r p =>
-                \let p' : ltN r n = true => transport (\lam z => ltN r z = true) P.1 p
+                \let p' : ltN r n = true => rewriteI P.1 p
                 \in row-in b r p *> pmap just (row r p') *> inv (board-at n q r p')),
-          (\lam r p => transport (\lam z => ltN (q r) z = true) (P.2 r p) (queen r p).1,
-           \lam r r' rr r'n a => below rr (P.5 r (q r) r' (q r') (queen r (ltN-trans {r} {r'} {n} rr r'n)).2 (queen r' r'n).2 a).1))
+          (\lam r p => rewriteI (P.2 r p) (queen r p).1,
+           \lam r r' rr r'n a => below rr (P.5 r (q r) r' (q r') (queen r (ltN-trans rr r'n)).2 (queen r' r'n).2 a).1))
   \where
-    \func transport2 {a b c : Nat} (p : a = c) (q : b = c) : eqN a b = true => transport (\lam z => eqN a z = true) (p *> inv q) (eqN-refl {a})
+    \func transport2 {a b c : Nat} (p : a = c) (q : b = c) : eqN a b = true => rewriteI (p *> inv q) (eqN-refl {a})
 
 -- | The board says where the queens are.
 \func board-inj {n : Nat} {q q' : Columns} (e : board-of n q = board-of n q') {r : Nat} (p : ltN r n = true) (c : ltN (q r) n = true) : q r = q' r
   => \let same : line n (q r) = line n (q' r) => just-eq (inv (board-at n q r p) *> pmap (\lam (b : Board) => listAt b r) e *> board-at n q' r p)
-     \in (line-queen {n} {q' r} {q r} (transport (\lam (s : KString) => sAt s (q r) = {Nat} 81) same (line-has c))).2
+     \in (line-queen {n} {q' r} {q r} (rewriteI same (line-has c))).2
 
 -- 2. The placements that go on from the first rows
 
@@ -265,17 +271,17 @@
 
 \func put-same (p : Columns) (row col : Nat) : put p row col row = col => if-then (eqN-refl {row})
 
-\func put-before (p : Columns) (row col : Nat) {r : Nat} (l : ltN r row = true) : put p row col r = p r => if-else (eqN-sym {row} {r} *> eqN-ltN {r} {row} l)
+\func put-before (p : Columns) (row col : Nat) {r : Nat} (l : ltN r row = true) : put p row col r = p r => if-else (eqN-sym {row} {r} *> eqN-ltN l)
 
 \func full-end {n : Nat} {p : Columns} (S : Safe n n p) : Enum (Full n n p) (board-of n p :: nil)
   => (distinct-cons (\lam i => \case i \with {}) distinct-nil,
-      \lam b i => \case i \with { | in-head e => transport (Full n n p) e (p, idp, S, \lam r _ => idp) | in-tail i => \case i \with {} },
+      \lam b i => \case i \with { | in-head e => rewriteI e (p, idp, S, \lam r _ => idp) | in-tail i => \case i \with {} },
       \lam b f => in-head (inv (f.2 *> board-ext (board-of n f.1) (board-of n p) (lines-len n n 0 f.1 *> inv (lines-len n n 0 p)) (\lam r l =>
-        \let l' : ltN r n = true => transport (\lam z => ltN r z = true) (lines-len n n 0 f.1) l
+        \let l' : ltN r n = true => rewriteI (lines-len n n 0 f.1) l
         \in board-at n f.1 r l' *> pmap (\lam z => just (line n z)) (f.4 r l') *> inv (board-at n p r l')))))
 
 \func part-start {n row : Nat} {p : Columns} : Enum (Part n row p 0) nil
-  => (distinct-nil, \lam b i => \case i \with {}, \lam b f => absurd (false/=true (inv (ltN-0-right {f.1 row}) *> f.5)))
+  => (distinct-nil, \lam b i => \case i \with {}, \lam b f => ltN-zero-elim {f.1 row} f.5)
 
 \func part-end {n row : Nat} {p : Columns} {bs : Boards} (row-n : ltN row n = true) (E : Enum (Part n row p n) bs) : Enum (Full n row p) bs
   => (E.1, \lam b i => \let f => E.2 b i \in (f.1, f.2, f.3, f.4), \lam b f => E.3 b (f.1, f.2, f.3, f.4, f.3.1 row row-n))
@@ -284,10 +290,10 @@
 \func part-skip {n row col : Nat} {p : Columns} {bs : Boards} (row-n : ltN row n = true) (attacked : \Sigma (r : Nat) (ltN r row = true) (Attack r (p r) row col))
   (E : Enum (Part n row p col) bs) : Enum (Part n row p (suc col)) bs
   => (E.1, \lam b i => \let f => E.2 b i \in (f.1, f.2, f.3, f.4, ltN-step f.5),
-      \lam b f => \case ltN-suc-cases {f.1 row} {col} f.5 \with {
+      \lam b f => \case ltN-suc-cases f.5 \with {
         | inl l => E.3 b (f.1, f.2, f.3, f.4, l)
         | inr e => absurd (f.3.2 attacked.1 row attacked.2 row-n
-            (transport (\lam c => Attack attacked.1 c row (f.1 row)) (inv (f.4 attacked.1 attacked.2)) (transport (\lam c => Attack attacked.1 (p attacked.1) row c) (inv e) attacked.3)))
+            (rewrite (f.4 attacked.1 attacked.2, e) attacked.3))
       })
 
 -- | A column where `backtrack(row + 1)` found the boards `bs'`.
@@ -301,11 +307,11 @@
           \lam b i => \case inList-cases bs bs' i \with {
             | inl i => \let f => E.2 b i \in (f.1, f.2, f.3, f.4, ltN-step f.5)
             | inr j => \let g => E'.2 b j
-                       \in (g.1, g.2, g.3, \lam r l => g.4 r (ltN-step l) *> put-before p row col l, transport (\lam z => ltN z (suc col) = true) (inv (at-row (g.1, g.4))) (ltN-suc col))
+                       \in (g.1, g.2, g.3, \lam r l => g.4 r (ltN-step l) *> put-before p row col l, rewrite (at-row (g.1, g.4)) (ltN-suc col))
           },
-          \lam b f => \case ltN-suc-cases {f.1 row} {col} f.5 \with {
+          \lam b f => \case ltN-suc-cases f.5 \with {
             | inl l => inList-left bs bs' (E.3 b (f.1, f.2, f.3, f.4, l))
-            | inr e => inList-right bs bs' (E'.3 b (f.1, f.2, f.3, \lam r l => \case ltN-suc-cases {r} {row} l \with {
+            | inr e => inList-right bs bs' (E'.3 b (f.1, f.2, f.3, \lam r l => \case ltN-suc-cases l \with {
                 | inl l => f.4 r l *> inv (put-before p row col l)
                 | inr q => pmap f.1 q *> e *> inv (put-same p row col) *> pmap (put p row col) (inv q)
               }))
@@ -320,11 +326,11 @@
 
 \func keys-add {s : KSet Int32} {row : Nat} {g g' : Nat -> Int} (K : Keys s row g) (x : Int32) (new : toZ x = g' row) (old : \Pi (r : Nat) -> ltN r row = true -> g' r = g r) : Keys (setAdd intKey s x) (suc row) g'
   => (unique-setAdd intKey intKey-lawful s x K.1,
-      \lam y h => \case ieq x y \as b, idp : ieq x y = b \with {
+      \lam y h => cases (ieq x y arg addPath) \with {
         | true, q => (row, ltN-suc row, pmap toZ (inv (fin-eqN q)) *> new)
         | false, q => \let r => K.2 y (inv (setHas-add intKey intKey-lawful s x y *> pmap (`or setHas intKey s y) q) *> h) \in (r.1, ltN-step r.2, r.3 *> inv (old r.1 r.2))
       },
-      \lam y r l e => setHas-add intKey intKey-lawful s x y *> (\case ltN-suc-cases {r} {row} l \with {
+      \lam y r l e => setHas-add intKey intKey-lawful s x y *> (\case ltN-suc-cases l \with {
         | inl l => pmap (ieq x y or) (K.3 y r l (e *> old r l)) *> or-true
         | inr q => pmap (`or setHas intKey s y) (transport (\lam z => ieq x z = true) (toZ-inj (new *> pmap g' (inv q) *> inv e)) (eqN-refl {x}))
       }))
@@ -332,15 +338,15 @@
 \func keys-remove {s : KSet Int32} {row : Nat} {g g' : Nat -> Int} (K : Keys s (suc row) g') (x : Int32) (new : toZ x = g' row) (old : \Pi (r : Nat) -> ltN r row = true -> g' r = g r)
   (fresh : \Pi (r : Nat) -> ltN r row = true -> Not (toZ x = g r)) : Keys (setRemove intKey s x) row g
   => (unique-remove intKey intKey-lawful s x K.1,
-      \lam y h => \case ieq x y \as b, idp : ieq x y = b \with {
+      \lam y h => cases (ieq x y arg addPath) \with {
         | true, q => absurd (false/=true (inv (setHas-remove-same intKey intKey-lawful s x K.1) *> transport (\lam z => setHas intKey (setRemove intKey s x) z = true) (inv (fin-eqN q)) h))
         | false, q => \let r => K.2 y (inv (setHas-remove-other intKey intKey-lawful s x y q) *> h)
-                      \in \case ltN-suc-cases {r.1} {row} r.2 \with {
+                      \in \case ltN-suc-cases r.2 \with {
                         | inl l => (r.1, l, r.3 *> old r.1 l)
-                        | inr e => absurd (false/=true (inv q *> transport (\lam z => ieq x z = true) (toZ-inj (new *> pmap g' (inv e) *> inv r.3)) (eqN-refl {x})))
+                        | inr e => absurd (false/=true (inv q *> rewriteI (toZ-inj (new *> pmap g' (inv e) *> inv r.3)) (eqN-refl {x})))
                       }
       },
-      \lam y r l e => \case ieq x y \as b, idp : ieq x y = b \with {
+      \lam y r l e => cases (ieq x y arg addPath) \with {
         | true, q => absurd (fresh r l (pmap toZ (fin-eqN q) *> e))
         | false, q => setHas-remove-other intKey intKey-lawful s x y q *> K.3 y r (ltN-step l) (e *> inv (old r l))
       })
@@ -360,32 +366,32 @@
   => leN-antisym (inv (leZ-diff a b c d) *> leZ-of-eq e) (inv (leZ-diff c d a b) *> leZ-of-eq (inv e))
 
 \func sum-diff {a b c d : Nat} (e : a Nat.+ d = c Nat.+ b) : a Nat.- b = c Nat.- d
-  => leZ-antisym (leZ-diff a b c d *> transport (\lam z => leN (a Nat.+ d) z = true) e (leN-refl {a Nat.+ d})) (leZ-diff c d a b *> transport (\lam z => leN z (a Nat.+ d) = true) e (leN-refl {a Nat.+ d}))
+  => leZ-antisym (leZ-diff a b c d *> rewriteI e (leN-refl {a Nat.+ d})) (leZ-diff c d a b *> rewriteI e (leN-refl {a Nat.+ d}))
 
 \func isub-value {a b : Int32} (as : leN a 9 = true) (bs : leN b 9 = true) : toZ (isub a b) = a Nat.- b
   => ltN-cases a b
        (\lam lt => \let | d : Nat => natSub b a
-                        | d-small : leN d 2147483648 = true => leN-trans {d} {9} {2147483648} (leN-trans {d} {b} {9} (natSub-le {b} {a}) bs) idp
+                        | d-small : leN d 2147483648 = true => leN-trans {d} {9} {2147483648} (leN-trans natSub-le bs) idp
                    \in toZ-iadd.toZ-of-nat (isub-wrap {a} {b} lt) *> toZ-nat-high {natSub 4294967296 d} (natSub-mono-r {4294967296} {d} {2147483648} d-small)
                          *> pmap neg (natSub-natSub {4294967296} {d} (leN-trans {d} {2147483648} {4294967296} d-small idp)) *> inv (minus-neg {a} {b} lt))
-       (\lam ge => toZ-small-val {isub a b} {natSub a b} {9} (isub-small {a} {b} ge) (leN-trans {natSub a b} {a} {9} (natSub-le {a} {b}) as) idp *> inv (minus-pos {a} {b} ge))
+       (\lam ge => toZ-small-val {isub a b} {natSub a b} {9} (isub-small {a} {b} ge) (leN-trans natSub-le as) idp *> inv (minus-pos {a} {b} ge))
 
 \func iadd-value {a b : Int32} (as : leN a 9 = true) (bs : leN b 9 = true) : toZ (iadd a b) = pos (a Nat.+ b)
-  => \let s : leN (a Nat.+ b) 18 = true => leN-plus {a} {9} {b} {9} as bs
+  => \let s : leN (a Nat.+ b) 18 = true => leN-plus as bs
      \in toZ-small-val {iadd a b} {a Nat.+ b} {18} (iadd-small {a} {b} (leN-ltN-trans {a Nat.+ b} {18} {4294967296} s idp)) s idp
 
 -- | The queen in row `row` at `col` is not attacked.
 \func Unattacked (p : Columns) (row col : Nat) : \Type => \Pi (r : Nat) -> ltN r row = true -> Attack r (p r) row col -> Empty
 
 \func safe-put {n row col : Nat} {p : Columns} (S : Safe n row p) (col-n : ltN col n = true) (U : Unattacked p row col) : Safe n (suc row) (put p row col)
-  => (\lam r l => \case ltN-suc-cases {r} {row} l \with {
-        | inl l => transport (\lam z => ltN z n = true) (inv (put-before p row col l)) (S.1 r l)
-        | inr e => transport (\lam z => ltN z n = true) (inv (pmap (put p row col) e *> put-same p row col)) col-n
+  => (\lam r l => \case ltN-suc-cases l \with {
+        | inl l => rewrite (put-before p row col l) (S.1 r l)
+        | inr e => rewrite (pmap (put p row col) e *> put-same p row col) col-n
       },
-      \lam r r' rr l a => \case ltN-suc-cases {r'} {row} l \with {
-        | inl l => S.2 r r' rr l (transport (\lam c => Attack r c r' (p r')) (put-before p row col (ltN-trans {r} {r'} {row} rr l)) (transport (\lam c => Attack r (put p row col r) r' c) (put-before p row col l) a))
-        | inr e => \let l : ltN r row = true => transport (\lam z => ltN r z = true) e rr
-                   \in U r l (transport (\lam c => Attack r c row col) (put-before p row col l)
+      \lam r r' rr l a => \case ltN-suc-cases l \with {
+        | inl l => S.2 r r' rr l (rewriteI (put-before p row col (ltN-trans rr l), put-before p row col l) a)
+        | inr e => \let l : ltN r row = true => rewriteI e rr
+                   \in U r l (rewriteI (put-before p row col l)
                          (transport (\lam c => Attack r (put p row col r) row c) (put-same p row col) (transport (\lam z => Attack r (put p row col r) z (put p row col z)) e a)))
       })
 
@@ -398,12 +404,12 @@
 
 \func grid-put {n : Nat} {row col : Int32} {p : Columns} {g : Arr (Arr Char16)} (G : Grid n row p g) : Grid n (suc row) (put p row col) (gset g row col 81)
   => (shape-gset {Char16} {g} G.1 row col 81, \lam r c rn cn => gset-cell {Char16} {\lam z => z = mark (suc row) (put p row col) r c} g row col 81 r c
-        (\lam e e' => inv (transport (\lam r => mark (suc row) (put p row col) r c = 81) e
-           (if-then (true-and (ltN-suc row) (pmap (eqN c) (put-same p row col) *> transport (\lam z => eqN z col = true) e' (eqN-refl {col}))))))
+        (\lam e e' => inv (rewriteI e
+           (if-then (true-and (ltN-suc row) (pmap (eqN c) (put-same p row col) *> rewriteI e' (eqN-refl {col}))))))
         (\lam o => G.2 r c rn cn *> pmap (\lam b => if {Char16} b 81 46) (same row col p r c o)))
   \where
     \func same (row col : Nat) (p : Columns) (r c : Nat) (o : Or (eqN row r = false) (eqN col c = false)) : (ltN r row and eqN c (p r)) = (ltN r (suc row) and eqN c (put p row col r))
-      => \case eqN row r \as b, idp : eqN row r = b \with {
+      => cases (eqN row r arg addPath) \with {
            | true, e => \case o \with {
              | inl f => absurd (false/=true (inv f *> e))
              | inr f => pmap (`and eqN c (p r)) (transport (\lam z => ltN z row = false) (eqN-eq e) (ltN-irrefl {row}))
@@ -426,8 +432,8 @@
   => \let | a => nth g r
           | len : DArray.len {sOfChars a} = {Nat} n => from-len a 0 (alen a) *> G.1.2 r rn
      \in sAt-ext (sOfChars a) (line n (p r)) (len *> inv (squares-len n 0 (p r))) (\lam c c-len =>
-          \let cn : ltN c n = true => transport (\lam z => ltN c z = true) len c-len
-          \in from-at a 0 (alen a) c (transport (\lam z => ltN c z = true) (inv (G.1.2 r rn)) cn) *> pmap (nth a) (plus-0-l c) *> G.2 r c rn cn
+          \let cn : ltN c n = true => rewriteI len c-len
+          \in from-at a 0 (alen a) c (rewrite (G.1.2 r rn) cn) *> pmap (nth a) (plus-0-l c) *> G.2 r c rn cn
                 *> pmap (\lam b => if {Char16} (b and eqN c (p r)) 81 46) l *> inv (line-at n (p r) c cn))
 
 -- 3. The code
@@ -446,18 +452,17 @@
 \sfunc backtrack-ok (f : Nat) (row n : Int32) (n-small : leN n 9 = true) (m : Nat) (rows : row Nat.+ m = n) (enough : leN (m Nat.+ suc (suc n)) f = true)
   (p : Columns) (S : Safe n row p) (res : Boards) (g : Arr (Arr Char16)) (G : Grid n row p g) (cols sums diffs : KSet Int32) (K : Sets row p cols sums diffs)
   : Returns {Out} (Post n row p res) (Solution.backtrack f row n res g cols sums diffs) \elim f
-  | 0 => absurd (false/=true (inv (leN-elim {suc (suc n)} {0} (leN-trans {suc (suc n)} {m Nat.+ suc (suc n)} {0} (leN-plus-l {m} {suc (suc n)}) enough)) *> leN-to-ltN {0} {suc (suc n)} (leN-suc-suc {0} {suc n} (leN-0 {suc n}))))
+  | 0 => contradiction
   | suc f =>
       \let | P => Post n row p res
            | hi : isNeg n = false => small-of-le {n} {9} n-small idp
-           | n-f : ltN n f = true => leN-to-ltN {n} {f} (leN-trans {suc (suc n)} {m Nat.+ suc (suc n)} {suc f} (leN-plus-l {m} {suc (suc n)}) enough)
-           | row-le : leN row n = true => transport (\lam z => leN row z = true) rows (leN-plus-r {row} {m})
+           | n-f : ltN n f = true => ltFromOrder (using (leToOrder enough) linarith)
+           | row-le : leN row n = true => rewriteI rows (leN-plus-r {row} {m})
       \in returns-if {_} {P}
         (\lam last =>
           \let | e : row = {Nat} n => eqN-eq last
                | G' : Grid n n p g => transport (\lam (z : Nat) => Grid n z p g) e G
-               | size : aSize g = n => fin-eqN {4294967296} {aSize g} {n} (transport (\lam z => eqN z n = true)
-                   (inv (aSize-small {_} {g} (transport (\lam z => ltN z 4294967296 = true) (inv G.1.1) (leN-ltN-trans {n} {9} {4294967296} n-small idp)) *> G.1.1)) (eqN-refl {n}))
+               | size : aSize g = n => fin-eqN {4294967296} {aSize g} {n} (rewrite (aSize-small {_} {g} (transport (\lam z => ltN z 4294967296 = true) (inv G.1.1) (leN-ltN-trans {n} {9} {4294967296} n-small idp)) *> G.1.1) (eqN-refl {n}))
           \in transport (\lam (size : Int32) => Returns P (listing f size row res g cols sums diffs)) (inv size)
             (forR-returns {Board} {Out} (\lam i more list => \Sigma (UntilAt 0 n i more = true) (list.len = {Nat} i) (\Pi (r : Nat) -> ltN r i = true -> listAt list r = just (line n (p r)))) P
               (\lam i more => until-left n i more) {isub n 1} {1}
@@ -466,28 +471,28 @@
                      | v : iadd i 1 = {Nat} suc i => until-value {0} {n} hi I.1
                      | s : KString => sOfChars (nth g i)
                      | L : \Sigma (DArray.len {listAdd list s} = {Nat} suc i) (\Pi (r : Nat) -> ltN r (suc i) = true -> listAt (listAdd list s) r = just (line n (p r)))
-                         => (listAdd-len list s *> pmap suc I.2, \lam r l => \case ltN-suc-cases {r} {i} l \with {
-                              | inl l => listAt-add-old list s r (transport (\lam z => ltN r z = true) (inv I.2) l) *> I.3 r l
+                         => (listAdd-len list s *> pmap suc I.2, \lam r l => \case ltN-suc-cases l \with {
+                              | inl l => listAt-add-old list s r (rewrite I.2 l) *> I.3 r l
                               | inr e => pmap (listAt (listAdd list s)) (e *> inv I.2) *> listAt-add-new list s
                                            *> pmap just (grid-line G' i-n i-n *> pmap (\lam z => line n (p z)) (inv e))
                             })
                 \in returns-aGet {_} {_} {P} {g} {i} (transport (\lam z => ltN i z = true) (inv G.1.1) i-n)
-                      (next (listAdd list s) (until-next {0} {n} hi I.1, transport (\lam (z : Nat) => DArray.len {listAdd list s} = {Nat} z) (inv v) L.1,
-                        transport (\lam (z : Nat) => \Pi (r : Nat) -> ltN r z = true -> listAt (listAdd list s) r = just (line n (p r))) (inv v) L.2)))
+                      (next (listAdd list s) (until-next {0} {n} hi I.1, rewrite v L.1,
+                        rewrite v L.2)))
               (\lam i list I => until-down {0} {n} hi I.1)
               (\lam i list I =>
                 \let | e' : i = {Nat} n => eqN-eq (and-true {leN 0 i} I.1).2 *> natMax-0-l
                      | same : list = {Board} board-of n p => board-ext list (board-of n p) (I.2 *> e' *> inv (lines-len n n 0 p)) (\lam r l =>
-                         \let l' : ltN r i = true => transport (\lam z => ltN r z = true) I.2 l
-                         \in I.3 r l' *> inv (board-at n p r (transport (\lam (z : Nat) => ltN r z = true) e' l')))
+                         \let l' : ltN r i = true => rewriteI I.2 l
+                         \in I.3 r l' *> inv (board-at n p r (rewriteI e' l')))
                 \in returns-pure {Out} {P} {(listAdd res list, g, cols, sums, diffs)}
                       ((board-of n p :: nil, listAdd-append res list *> pmap (\lam (b : Board) => listAddAll res (b :: nil)) same,
                         transport (\lam (z : Nat) => Enum (Full n z p) (board-of n p :: nil)) (inv e) (full-end (transport (\lam (z : Nat) => Safe n z p) e S))), G, K))
               f 0 (ilt 0 n) nil
-              (until-start {0} {n} idp hi, idp, \lam r l => absurd (false/=true (inv (ltN-0-right {r}) *> l))) (left-fits n-f)))
+              (until-start {0} {n} idp hi, idp, \lam r l => ltN-zero-elim {r} l) (left-fits n-f)))
         (\lam more-rows =>
           \let | row-n : ltN row n = true => leN-neq-lt row-le more-rows
-               | row-small : leN row 9 = true => leN-trans {row} {n} {9} row-le n-small
+               | row-small : leN row 9 = true => leN-trans row-le n-small
                | m0 : ltN 0 m = true => positive row m n rows row-n
                | m' : Nat => natPred m
                | m-suc : suc m' = m => suc-natPred-pos m0
@@ -500,13 +505,13 @@
               (\lam col s again I next =>
                 \let | col-n : ltN col n = true => (and-true {leN 0 col} I.1).2
                      | v : iadd col 1 = {Nat} suc col => until-value {0} {n} hi I.1
-                     | col-small : leN col 9 = true => leN-trans {col} {n} {9} (leN-of-ltN col-n) n-small
+                     | col-small : leN col 9 = true => leN-trans (leN-of-ltN col-n) n-small
                      | col-z : toZ col = pos col => toZ-small-val {col} {col} {9} idp col-small idp
                      | sum-z : toZ (iadd row col) = pos (row Nat.+ col) => iadd-value row-small col-small
                      | diff-z : toZ (isub row col) = row Nat.- col => isub-value row-small col-small
                      | found => I.4
                      | go (s' : Loop) (K' : Sets row p s'.1 s'.2 s'.3) (G' : Grid n row p s'.4) (bs : Boards) (e : s'.5 = {Boards} listAddAll res bs) (E : Enum (Part n row p (suc col)) bs) : Returns {Out} P (again s')
-                         => next s' (until-next {0} {n} hi I.1, K', G', (bs, e, transport (\lam (z : Nat) => Enum (Part n row p z) bs) (inv v) E))
+                         => next s' (until-next {0} {n} hi I.1, K', G', (bs, e, rewrite v E))
                      | skip (a : \Sigma (r : Nat) (ltN r row = true) (Attack r (p r) row col)) : Returns {Out} P (again (s.1, s.2, s.3, s.4, s.5))
                          => go (s.1, s.2, s.3, s.4, s.5) I.2 I.3 found.1 found.2 (part-skip row-n a found.3)
                 \in returns-if {_} {P}
@@ -538,12 +543,12 @@
                         \in returns-row {_} {_} {P} I.3.1 {row} row-n
                            (returns-set {_} {_} {P} I.3.1 {row} {col} {81} row-n col-n
                            (returns-then {_} {_} {Post n (iadd row 1) p' s.5} {P}
-                             (backtrack-ok f (iadd row 1) n n-small m' rows' enough' p' (transport (\lam (z : Nat) => Safe n z p') (inv row1) (safe-put S col-n U)) s.5 g'
-                               (transport (\lam (z : Nat) => Grid n z p' g') (inv row1) (grid-put I.3))
+                             (backtrack-ok f (iadd row 1) n n-small m' rows' enough' p' (rewrite row1 (safe-put S col-n U)) s.5 g'
+                               (rewrite row1 (grid-put I.3))
                                (setAdd intKey s.1 col) (setAdd intKey s.2 (iadd row col)) (setAdd intKey s.3 (isub row col))
-                               (transport (\lam (z : Nat) => Sets z p' (setAdd intKey s.1 col) (setAdd intKey s.2 (iadd row col)) (setAdd intKey s.3 (isub row col))) (inv row1) K'))
+                               (rewrite row1 K'))
                              (\lam r Q' =>
-                               \let | Q : Post n (suc row) p' s.5 r => transport (\lam (z : Nat) => Post n z p' s.5 r) row1 Q'
+                               \let | Q : Post n (suc row) p' s.5 r => rewriteI row1 Q'
                                     | bs' => Q.1
                                \in returns-row {_} {_} {P} Q.2.1 {row} row-n
                                   (returns-set {_} {_} {P} Q.2.1 {row} {col} {46} row-n col-n
@@ -574,7 +579,7 @@
 \func nowhere : Columns => \lam _ => 0
 
 \func keys-none {g : Nat -> Int} : Keys hashMap 0 g
-  => (idp, \lam x h => absurd (false/=true h), \lam x r l _ => absurd (false/=true (inv (ltN-0-right {r}) *> l)))
+  => (idp, \lam x h => contradiction, \lam x r l _ => ltN-zero-elim {r} l)
 
 \sfunc code-ok (f : Nat) (n : Int32) (n0 : ieq n 0 = false) (n-small : leN n 9 = true) (enough : leN (n Nat.+ suc (suc n)) f = true)
   : Returns {Boards} (Enum (Full n 0 nowhere)) (Solution.solveNQueens (suc f) mkSolution n)
@@ -584,7 +589,7 @@
      \in returns-bind {_} {_} {P} (gNewOf-ok {Char16} {46} {n} {n} hi n0 hi)
            (returns-then {_} {_} {Post n 0 nowhere nil} {P}
              (backtrack-ok f 0 n n-small n (plus-0-l n) enough nowhere
-               (\lam r l => absurd (false/=true (inv (ltN-0-right {r}) *> l)), \lam r r' _ l _ => false/=true (inv (ltN-0-right {r'}) *> l))
+               (\lam r l => ltN-zero-elim {r} l, \lam r r' _ l _ => ltN-zero-elim {r'} l)
                nil g (shape-new {Char16} {46} {n} {n}, \lam r c _ _ => inv (if-else {Char16} {ltN r 0 and eqN c 0} {81} {46} (pmap (`and eqN c 0) (ltN-0-right {r})))) hashMap hashMap hashMap (keys-none, keys-none, keys-none))
              (\lam r Q => returns-pure {Boards} {P} {r.1} (transport P (inv Q.1.2) Q.1.3)))
 
@@ -593,14 +598,14 @@
           | r => code-ok f n (eqN-sym {n} {0} *> eqN-ltN {0} {n} N.2) N.3 enough
           | E => r.3
      \in (r.1, (suc f, r.2),
-          (\lam i => \let q => E.2 (r.1 i) (index-inList r.1 i) \in transport (Placement n) (inv q.2) (safe-placement q.3),
-           \lam b B => \let q => placement-safe B \in inList-index (E.3 b (q.1, q.2, q.3, \lam r l => absurd (false/=true (inv (ltN-0-right {r}) *> l)))),
+          (\lam i => \let q => E.2 (r.1 i) (index-inList r.1 i) \in rewrite q.2 (safe-placement q.3),
+           \lam b B => \let q => placement-safe B \in inList-index (E.3 b (q.1, q.2, q.3, \lam r l => ltN-zero-elim {r} l)),
            distinct-at r.1 E.1))
   \where
     \func distinct-at (xs : Boards) (d : Distinct xs) (i j : Fin xs.len) (e : xs i = xs j) : i = {Nat} j \elim xs, d, i, j
       | x :: xs, _, 0, 0 => idp
-      | x :: xs, distinct-cons n d, 0, suc j => absurd (n (transport (\lam z => InList z xs) (inv e) (index-inList xs j)))
-      | x :: xs, distinct-cons n d, suc i, 0 => absurd (n (transport (\lam z => InList z xs) e (index-inList xs i)))
+      | x :: xs, distinct-cons n d, 0, suc j => absurd (n (rewrite e (index-inList xs j)))
+      | x :: xs, distinct-cons n d, suc i, 0 => absurd (n (rewriteI e (index-inList xs i)))
       | x :: xs, distinct-cons n d, suc i, suc j => pmap suc (distinct-at xs d i j e)
 
 \func statement-proof : statement

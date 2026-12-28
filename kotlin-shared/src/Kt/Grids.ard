@@ -46,6 +46,12 @@
   (q : ltN i m = true) (p : ltN j n = true) (h : Returns P (k (cell g i j))) : Returns P (aGet (nth g i) j >>=R k)
   => returns-aGet {_} {_} {P} {nth g i} {j} (transport (\lam z => ltN j z = true) (inv (s.2 i q)) p) h
 
+-- | Reading `g[i][j]` continues with the cell at the two in-bounds indices.
+\func returns-grid-cell {A B : \Type} {P : B -> \Type} {g : Arr (Arr A)} {m n : Nat} (s : Shape g m n)
+  {i j : Int32} (row : ltN i m = true) (col : ltN j n = true) {k : A -> Result B}
+  (h : Returns P (k (cell g i j))) : Returns P (aGet g i >>=R (\lam r => aGet r j >>=R k))
+  => returns-row s {i} row (returns-cell s {i} {j} row col h)
+
 -- | An array written in bounds.
 \func aSet-ok {A : \Type} {xs : Arr A} {i : Int32} {v : A} (q : ltN i (alen xs) = true) : aSet xs i v = rOk (aset xs i v)
   => transport (\lam b => aSetIf xs i v b = rOk (aset xs i v)) (inv q) idp

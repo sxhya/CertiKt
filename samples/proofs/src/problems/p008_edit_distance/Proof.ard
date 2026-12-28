@@ -6,6 +6,11 @@
 -- function. `dist-edits` builds as many edits. That no fewer do (`dist-least`) comes from one fact:
 -- an edit changes the distance to any string by at most 1 (`near-edit`). `minDistance-ok` then walks
 -- through the four loops, each of which adds cells to the region where the table is right.
+\import Algebra.Meta (linarith)
+\import Arith.Nat (NatSemiring)
+\import Meta (cases, using)
+\import Paths.Meta (rewrite, rewriteI)
+\import ProofOrder
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -30,7 +35,7 @@
   | _ :: a, nil => suc a.len
   | x :: a, y :: b => if (ceq x y) (dist a b) (suc (natMin (dist a (y :: b)) (natMin (dist (x :: a) b) (dist a b))))
 
-\func le-suc-suc {m n : Nat} (p : leN m n = true) : leN m (suc (suc n)) = true => leN-step {m} {suc n} (leN-step {m} {n} p)
+\func le-suc-suc {m n : Nat} (p : leN m n = true) : leN m (suc (suc n)) = true => leN-step (leN-step p)
 
 \func min3-ge {k a b c : Nat} (p : leN k (suc a) = true) (q : leN k (suc b) = true) (r : leN k (suc c) = true) : leN k (suc (natMin a (natMin b c))) = true
   => if-cases {_} {\lam z => leN k (suc z) = true} (ltN (natMin b c) a)
@@ -40,14 +45,14 @@
   => if-cases {_} {\lam z => leN k (suc (suc z)) = true} (ltN (natMin b c) a)
        (\lam _ => if-cases {_} {\lam z => leN k (suc (suc z)) = true} (ltN c b) (\lam _ => r) (\lam _ => q)) (\lam _ => p)
 
-\func min3-1 {a b c : Nat} : leN (natMin a (natMin b c)) a = true => natMin-le-l {a} {natMin b c}
+\func min3-1 {a b c : Nat} : leN (natMin a (natMin b c)) a = true => natMin-le-l
 \func min3-2 {a b c : Nat} : leN (natMin a (natMin b c)) b = true => leN-trans {natMin a (natMin b c)} {natMin b c} {b} (natMin-le-r {a} {natMin b c}) (natMin-le-l {b} {c})
-\func min3-3 {a b c : Nat} : leN (natMin a (natMin b c)) c = true => leN-trans {natMin a (natMin b c)} {natMin b c} {c} (natMin-le-r {a} {natMin b c}) (natMin-le-r {b} {c})
+\func min3-3 {a b c : Nat} : leN (natMin a (natMin b c)) c = true => leN-trans natMin-le-r natMin-le-r
 
 -- One character more or less changes the number by at most 1.
 
 \func more-l (x : Char16) (a b : KString) : leN (dist (x :: a) b) (suc (dist a b)) = true \elim b
-  | nil => transport (\lam z => leN (suc a.len) (suc z) = true) (inv (dist-nil a)) (leN-refl {a.len})
+  | nil => rewrite (dist-nil a) (leN-refl {a.len})
   | y :: b => if-cases {_} {\lam z => leN z (suc (dist a (y :: b))) = true} (ceq x y) (\lam _ => less-r y a b) (\lam _ => min3-1 {dist a (y :: b)} {dist (x :: a) b} {dist a b})
 
 \func less-r (y : Char16) (a b : KString) : leN (dist a b) (suc (dist a (y :: b))) = true \elim a
@@ -56,19 +61,19 @@
       (\lam _ => min3-ge2 {dist (x :: a) b} {dist a (y :: b)} {dist (x :: a) b} {dist a b}
           (leN-trans {dist (x :: a) b} {suc (dist a b)} {suc (suc (dist a (y :: b)))} (more-l x a b) (less-r y a b))
           (le-suc-suc {dist (x :: a) b} {dist (x :: a) b} (leN-refl {dist (x :: a) b}))
-          (leN-step {dist (x :: a) b} {suc (dist a b)} (more-l x a b)))
+          (leN-step (more-l x a b)))
 
 \func more-r (y : Char16) (a b : KString) : leN (dist a (y :: b)) (suc (dist a b)) = true \elim a
   | nil => leN-refl {b.len}
   | x :: a => if-cases {_} {\lam z => leN z (suc (dist (x :: a) b)) = true} (ceq x y) (\lam _ => less-l x a b) (\lam _ => min3-2 {dist a (y :: b)} {dist (x :: a) b} {dist a b})
 
 \func less-l (x : Char16) (a b : KString) : leN (dist a b) (suc (dist (x :: a) b)) = true \elim b
-  | nil => transport (\lam z => leN z (suc (suc a.len)) = true) (inv (dist-nil a)) (le-suc-suc {a.len} {a.len} (leN-refl {a.len}))
+  | nil => rewrite (dist-nil a) (le-suc-suc {a.len} {a.len} (leN-refl {a.len}))
   | y :: b => if-cases {_} {\lam z => leN (dist a (y :: b)) (suc z) = true} (ceq x y) (\lam _ => more-r y a b)
       (\lam _ => min3-ge2 {dist a (y :: b)} {dist a (y :: b)} {dist (x :: a) b} {dist a b}
           (le-suc-suc {dist a (y :: b)} {dist a (y :: b)} (leN-refl {dist a (y :: b)}))
           (leN-trans {dist a (y :: b)} {suc (dist a b)} {suc (suc (dist (x :: a) b))} (more-r y a b) (less-l x a b))
-          (leN-step {dist a (y :: b)} {suc (dist a b)} (more-r y a b)))
+          (leN-step (more-r y a b)))
 
 \func dist-nil (a : KString) : dist a nil = a.len \elim a
   | nil => idp
@@ -86,22 +91,22 @@
           => if-cases {_} {\lam v => leN v (suc (dist s b)) = true} (ceq x z) (\lam _ => leN-suc {dist s b}) (\lam _ => min3-3 {dist s (z :: b)} {dist (x :: s) b} {dist s b})
         \in if-cases {_} {\lam v => leN (dist (x :: s) (z :: b)) (suc v) = true} (ceq y z) (\lam _ => diag)
           (\lam _ => min3-ge2 {dist (x :: s) (z :: b)} {dist s (z :: b)} {dist (y :: s) b} {dist s b}
-              (leN-step {dist (x :: s) (z :: b)} {suc (dist s (z :: b))} (more-l x s (z :: b)))
+              (leN-step (more-l x s (z :: b)))
               (leN-trans {dist (x :: s) (z :: b)} {suc (dist (x :: s) b)} {suc (suc (dist (y :: s) b))} (more-r z (x :: s) b) (go b))
-              (leN-step {dist (x :: s) (z :: b)} {suc (dist s b)} diag))
+              (leN-step diag))
 
 \func near-cons (x : Char16) {s t : KString} (n : Near s t) : Near (x :: s) (x :: t) => \lam b => go b
   \where
     \func go (b : KString) : leN (dist (x :: s) b) (suc (dist (x :: t) b)) = true \elim b
-      | nil => transport (\lam z => leN z (suc t.len) = true) (dist-nil s) (transport (\lam z => leN (dist s nil) (suc z) = true) (dist-nil t) (n nil))
+      | nil => rewriteI (dist-nil s, dist-nil t) (n nil)
       | y :: b => \case ceq x y \as c \return leN (if c (dist s b) (suc (natMin (dist s (y :: b)) (natMin (dist (x :: s) b) (dist s b)))))
                                                (suc (if c (dist t b) (suc (natMin (dist t (y :: b)) (natMin (dist (x :: t) b) (dist t b)))))) = true \with {
           | true => n b
           | false => \let m => natMin (dist s (y :: b)) (natMin (dist (x :: s) b) (dist s b)) \in
               min3-ge {m} {dist t (y :: b)} {dist (x :: t) b} {dist t b}
-                (leN-trans {m} {dist s (y :: b)} {suc (dist t (y :: b))} (min3-1 {dist s (y :: b)} {dist (x :: s) b} {dist s b}) (n (y :: b)))
-                (leN-trans {m} {dist (x :: s) b} {suc (dist (x :: t) b)} (min3-2 {dist s (y :: b)} {dist (x :: s) b} {dist s b}) (go b))
-                (leN-trans {m} {dist s b} {suc (dist t b)} (min3-3 {dist s (y :: b)} {dist (x :: s) b} {dist s b}) (n b))
+                (leN-trans (min3-1 {dist s (y :: b)} {dist (x :: s) b} {dist s b}) (n (y :: b)))
+                (leN-trans (min3-2 {dist s (y :: b)} {dist (x :: s) b} {dist s b}) (go b))
+                (leN-trans (min3-3 {dist s (y :: b)} {dist (x :: s) b} {dist s b}) (n b))
         }
 
 \func near-append (p : KString) {s t : KString} (n : Near s t) : Near (sAppend p s) (sAppend p t) \elim p
@@ -114,7 +119,7 @@
   | replaced p s x y ea ec => transport2 Near (inv ea) (inv ec) (near-append p (near-replace x y s))
 
 \func transport2 {A B : \Type} (F : A -> B -> \Type) {a a' : A} {b b' : B} (p : a = a') (q : b = b') (f : F a b) : F a' b'
-  => transport (F a') q (transport (\lam x => F x b) p f)
+  => rewriteI (q, p) f
 
 \func dist-refl (a : KString) : dist a a = 0 \elim a
   | nil => idp
@@ -122,7 +127,7 @@
 
 -- | No smaller number of edits turns `a` into `b`.
 \func dist-least (n : Nat) (a b : KString) (e : Edits n a b) : leN (dist a b) n = true \elim n
-  | 0 => transport (\lam b => leN (dist a b) 0 = true) e (transport (\lam z => leN z 0 = true) (inv (dist-refl a)) idp)
+  | 0 => rewriteI e (rewrite (dist-refl a) idp)
   | suc n => leN-trans {dist a b} {suc (dist e.1 b)} {suc n} (near-edit e.2 b) (dist-least n e.1 b e.3)
 
 -- That many edits do.
@@ -150,8 +155,8 @@
 
 -- | It is at most the length of both together.
 \func dist-bound (a b : KString) : leN (dist a b) (a.len Nat.+ b.len) = true \elim a
-  | nil => transport (\lam z => leN b.len z = true) (inv (plus-0-l b.len)) (leN-refl {b.len})
-  | x :: a => transport (\lam z => leN (dist (x :: a) b) z = true) (inv (plus-suc-l a.len b.len))
+  | nil => rewrite (plus-0-l b.len) (leN-refl {b.len})
+  | x :: a => rewrite (plus-suc-l a.len b.len)
                 (leN-trans {dist (x :: a) b} {suc (dist a b)} {suc (a.len Nat.+ b.len)} (more-l x a b) (dist-bound a b))
 
 -- The table
@@ -166,7 +171,7 @@
   | suc n, _ :: s => sDrop-len n s
 
 \func sDrop-cons (n : Nat) (s : KString) (p : ltN n s.len = true) : sDrop n s = (sAt s n :: sDrop (suc n) s : KString) \elim n, s
-  | n, nil => absurd (false/=true (inv (ltN-0-right {n}) *> p))
+  | n, nil => ltN-zero-elim {n} p
   | 0, _ :: _ => idp
   | suc n, _ :: s => sDrop-cons n s p
 
@@ -188,9 +193,9 @@
          (inv (sDrop-cons a w1 p)) (inv (sDrop-cons b w2 q))
 
 \func rest-bound (w1 w2 : KString) (a b : Nat) : leN (rest w1 w2 a b) (w1.len Nat.+ w2.len) = true
-  => leN-trans {rest w1 w2 a b} (dist-bound (sDrop a w1) (sDrop b w2))
-       (leN-plus (transport (\lam z => leN z w1.len = true) (inv (sDrop-len a w1)) (natSub-le {w1.len} {a}))
-                 (transport (\lam z => leN z w2.len = true) (inv (sDrop-len b w2)) (natSub-le {w2.len} {b})))
+  => leN-trans (dist-bound (sDrop a w1) (sDrop b w2))
+       (leN-plus (transport (\lam z => leN z w1.len = true) (inv (sDrop-len a w1)) natSub-le)
+                 (transport (\lam z => leN z w2.len = true) (inv (sDrop-len b w2)) natSub-le))
 
 -- | The table has its size and is right in the cells of the region `Q`.
 \func Good (w1 w2 : KString) (Q : Nat -> Nat -> \Type) (g : Arr (Arr Int32)) : \Type =>
@@ -211,8 +216,8 @@
       \lam a b am bn q => gset-cell {_} {\lam z => z = {Nat} rest w1 w2 a b} g i j v a b
         (\lam p r => e *> pmap2 (rest w1 w2) p r)
         (\lam ne => \case h a b am bn q, ne \with {
-          | inl (p, r), inl ne => absurd (false/=true (inv ne *> transport (\lam z => eqN i z = true) p (eqN-refl {i})))
-          | inl (p, r), inr ne => absurd (false/=true (inv ne *> transport (\lam z => eqN j z = true) r (eqN-refl {j})))
+          | inl (p, r), inl ne => absurd (false/=true (inv ne *> rewriteI p (eqN-refl {i})))
+          | inl (p, r), inr ne => absurd (false/=true (inv ne *> rewriteI r (eqN-refl {j})))
           | inr q, _ => G.2 a b am bn q
         }))
 
@@ -224,7 +229,7 @@
 \func R4 (w1 w2 : KString) (r c a b : Nat) : \Type => Or (b = w2.len) (Or (ltN r a = true) (\Sigma (r = a) (leN c b = true)))
 
 \func leN-cases {a b : Nat} (p : leN a b = true) : Or (a = b) (ltN a b = true)
-  => \case eqN a b \as e, idp : eqN a b = e \with {
+  => cases (eqN a b arg addPath) \with {
     | true, q => inl (eqN-eq q)
     | false, q => inr (leN-neq-lt {a} {b} p q)
   }
@@ -233,19 +238,19 @@
 \func new-cell {w1 w2 : KString} (small : leN (w1.len Nat.+ w2.len) 1000 = true) {i j : Nat} (im : ltN i w1.len = true) (jn : ltN j w2.len = true)
   {x y z : Int32} (ex : x = {Nat} rest w1 w2 (suc i) j) (ey : y = {Nat} rest w1 w2 i (suc j)) (ez : z = {Nat} rest w1 w2 (suc i) (suc j))
   (ne : ceq (sAt w1 i) (sAt w2 j) = false) : iadd 1 (imin x (imin y z)) = {Nat} rest w1 w2 i j
-  => \let | b (a b : Nat) : leN (rest w1 w2 a b) 1000 = true => leN-trans {rest w1 w2 a b} (rest-bound w1 w2 a b) small
-          | sx : isNeg x = false => small-of-le {x} {1000} (transport (\lam (v : Nat) => leN v 1000 = true) (inv ex) (b (suc i) j)) idp
-          | sy : isNeg y = false => small-of-le {y} {1000} (transport (\lam (v : Nat) => leN v 1000 = true) (inv ey) (b i (suc j))) idp
-          | sz : isNeg z = false => small-of-le {z} {1000} (transport (\lam (v : Nat) => leN v 1000 = true) (inv ez) (b (suc i) (suc j))) idp
+  => \let | b (a b : Nat) : leN (rest w1 w2 a b) 1000 = true => leN-trans (rest-bound w1 w2 a b) small
+          | sx : isNeg x = false => small-of-le {x} {1000} (rewrite ex (b (suc i) j)) idp
+          | sy : isNeg y = false => small-of-le {y} {1000} (rewrite ey (b i (suc j))) idp
+          | sz : isNeg z = false => small-of-le {z} {1000} (rewrite ez (b (suc i) (suc j))) idp
           | m1 : imin y z = {Nat} natMin (rest w1 w2 i (suc j)) (rest w1 w2 (suc i) (suc j)) => imin-small sy sz *> pmap2 natMin ey ez
-          | s1 : isNeg (imin y z) = false => small-of-le {imin y z} {1000} (transport (\lam (v : Nat) => leN v 1000 = true) (inv m1) (leN-trans {natMin (rest w1 w2 i (suc j)) (rest w1 w2 (suc i) (suc j))} (natMin-le-l {rest w1 w2 i (suc j)} {rest w1 w2 (suc i) (suc j)}) (b i (suc j)))) idp
+          | s1 : isNeg (imin y z) = false => small-of-le {imin y z} {1000} (rewrite m1 (leN-trans natMin-le-l (b i (suc j)))) idp
           | M => natMin (rest w1 w2 (suc i) j) (natMin (rest w1 w2 i (suc j)) (rest w1 w2 (suc i) (suc j)))
           | m2 : imin x (imin y z) = {Nat} M => imin-small sx s1 *> pmap2 natMin ex m1
-          | s2 : leN M 1000 = true => leN-trans {M} (natMin-le-l {rest w1 w2 (suc i) j} {natMin (rest w1 w2 i (suc j)) (rest w1 w2 (suc i) (suc j))}) (b (suc i) j)
+          | s2 : leN M 1000 = true => leN-trans {M} natMin-le-l (b (suc i) j)
      \in iadd-one m2 s2 *> inv (rest-step w1 w2 i j im jn *> if-else ne)
 
 \func iadd-one {x : Int32} {v : Nat} (e : x = {Nat} v) (s : leN v 1000 = true) : iadd 1 x = {Nat} suc v
-  => iadd-small {1} {x} (transport (\lam (z : Nat) => ltN (1 Nat.+ z) 4294967296 = true) (inv e) (transport (\lam z => ltN z 4294967296 = true) (plus-comm v 1) (leN-ltN-trans {suc v} {1001} {4294967296} s idp)))
+  => iadd-small {1} {x} (rewrite e (rewriteI (plus-comm v 1) (leN-ltN-trans {suc v} {1001} {4294967296} s idp)))
      *> plus-comm 1 x *> pmap suc e
 
 -- How the regions grow
@@ -256,11 +261,11 @@
   => eqN-eq (and-true {leN 0 i} {eqN i (natMax 0 (suc hi))} u).2 *> natMax-0-l {suc hi} *> pmap suc e
 
 \func upto-in {hi i : Int32} {n : Nat} (e : hi = {Nat} n) (u : UpTo hi i true) : leN i n = true
-  => transport (\lam (z : Nat) => leN i z = true) e (and-true {leN 0 i} {leN i hi} u).2
+  => rewriteI e (and-true {leN 0 i} {leN i hi} u).2
 
 \func grow1 (w1 w2 : KString) {M : Int32} (eM : M = {Nat} w1.len) {j j' : Int32} (e : j' = {Nat} suc j) (a b : Nat) (r : R1 w1 w2 j' a b)
   : Or (\Sigma (M = {Nat} a) (j = {Nat} b)) (R1 w1 w2 j a b)
-  => \case ltN-suc-cases {b} {j} (transport (\lam (z : Nat) => ltN b z = true) e r.2) \with {
+  => \case ltN-suc-cases {b} {j} (rewriteI e r.2) \with {
     | inl p => inr (r.1, p)
     | inr p => inl (eM *> inv r.1, inv p)
   }
@@ -268,23 +273,23 @@
 \func grow2 (w1 w2 : KString) {N : Int32} (eN : N = {Nat} w2.len) {i i' : Int32} (e : i' = {Nat} suc i) (a b : Nat) (r : R2 w1 w2 i' a b)
   : Or (\Sigma (i = {Nat} a) (N = {Nat} b)) (R2 w1 w2 i a b) \elim r
   | inl p => inr (inl p)
-  | inr (q, p) => \case ltN-suc-cases {a} {i} (transport (\lam (z : Nat) => ltN a z = true) e p) \with {
+  | inr (q, p) => \case ltN-suc-cases {a} {i} (rewriteI e p) \with {
       | inl p => inr (inr (q, p))
       | inr p => inl (inv p, eN *> inv q)
     }
 
 \func start2 (w1 w2 : KString) {j : Int32} (e : j = {Nat} suc w2.len) (a b : Nat) (bn : leN b w2.len = true) (r : R2 w1 w2 0 a b) : R1 w1 w2 j a b \elim r
-  | inl p => (p, transport (\lam (z : Nat) => ltN b z = true) (inv e) (leN-ltN-trans bn (ltN-suc w2.len)))
-  | inr (_, p) => absurd (false/=true (inv (ltN-0-right {a}) *> p))
+  | inl p => (p, rewrite e (leN-ltN-trans bn (ltN-suc w2.len)))
+  | inr (_, p) => ltN-zero-elim {a} p
 
 \func start3 (w1 w2 : KString) {i : Int32} (e : i = {Nat} suc w1.len) {l : Nat} (el : l = w1.len) (a b : Nat) (am : leN a w1.len = true) (r : R3 w1 w2 l a b) : R2 w1 w2 i a b \elim r
-  | inl p => inr (p, transport (\lam (z : Nat) => ltN a z = true) (inv e) (leN-ltN-trans am (ltN-suc w1.len)))
-  | inr p => inl (leN-antisym am (transport (\lam z => leN z a = true) el p))
+  | inl p => inr (p, rewrite e (leN-ltN-trans am (ltN-suc w1.len)))
+  | inr p => inl (leN-antisym am (rewriteI el p))
 
 \func start4 (w1 w2 : KString) {r c : Nat} (ec : c = w2.len) (a b : Nat) (bn : leN b w2.len = true) (q : R4 w1 w2 r c a b) : R3 w1 w2 (suc r) a b \elim q
   | inl p => inl p
-  | inr (inl p) => inr (ltN-to-leN {r} {a} p)
-  | inr (inr (_, p)) => inl (leN-antisym bn (transport (\lam z => leN z b = true) ec p))
+  | inr (inl p) => inr (ltN-to-leN p)
+  | inr (inr (_, p)) => inl (leN-antisym bn (rewriteI ec p))
 
 \func grow4 (w1 w2 : KString) {i j : Int32} {c : Nat} (e : c = {Nat} j) (a b : Nat) (q : R4 w1 w2 i c a b)
   : Or (\Sigma (i = {Nat} a) (j = {Nat} b)) (R4 w1 w2 i (suc j) a b) \elim q
@@ -292,7 +297,7 @@
   | inr (inl p) => inr (inr (inl p))
   | inr (inr (p, q)) => \case leN-cases (transport (\lam (z : Nat) => leN z b = true) e q) \with {
       | inl r => inl (p, r)
-      | inr r => inr (inr (inr (p, ltN-to-leN {j} {b} r)))
+      | inr r => inr (inr (inr (p, ltN-to-leN r)))
     }
 
 \func end4 (w1 w2 : KString) {r l : Nat} (e : l = r) (a b : Nat) (q : R3 w1 w2 l a b) : R4 w1 w2 r 0 a b \elim q
@@ -307,24 +312,24 @@
 \func Grid : \Type => Arr (Arr Int32)
 
 \func small32 {x : Int32} {n : Nat} (e : x = {Nat} n) (s : leN n 500 = true) : iadd x 1 = {Nat} suc n
-  => iadd-small {x} {1} (transport (\lam (z : Nat) => ltN (suc z) 4294967296 = true) (inv e) (leN-ltN-trans {suc n} {501} {4294967296} s idp)) *> pmap suc e
+  => iadd-small {x} {1} (rewrite e (leN-ltN-trans {suc n} {501} {4294967296} s idp)) *> pmap suc e
 
 \func nonneg {x : Int32} {n : Nat} (e : x = {Nat} n) (s : leN n 1000 = true) : isNeg x = false
-  => small-of-le {x} {1000} (transport (\lam (z : Nat) => leN z 1000 = true) (inv e) s) idp
+  => small-of-le {x} {1000} (rewrite e s) idp
 
 \func fuel-upto {N : Int32} {n : Nat} (e : N = {Nat} n) (s : leN n 500 = true) {f : Nat} (enough : leN 1001 f = true) (more : Bool) : ltN (upto-left N 0 more) f = true \elim more
-  | true => ltN-leN-trans {suc N} {1001} {f} (transport (\lam (z : Nat) => ltN z 1000 = true) (inv e) (leN-ltN-trans {n} {500} {1000} s idp)) enough
+  | true => ltN-leN-trans {suc N} {1001} {f} (rewrite e (leN-ltN-trans {n} {500} {1000} s idp)) enough
   | false => ltN-leN-trans {0} {1001} {f} idp enough
 
 \func fuel-down {k n : Nat} (e : k = n) (s : leN n 500 = true) {f : Nat} (enough : leN 1001 f = true) : ltN k f = true
-  => ltN-leN-trans {k} {1001} {f} (transport (\lam z => ltN z 1001 = true) (inv e) (leN-ltN-trans {n} {500} {1001} s idp)) enough
+  => rewrite e (ltFromOrder (using (leToOrder s, leToOrder enough) linarith))
 
 -- | `n - j` for `j <= n`, the values of the last row and of the last column.
 \func sub-nat {N j : Int32} {n : Nat} (e : N = {Nat} n) (jn : leN j n = true) : isub N j = {Nat} natSub n j
-  => isub-small {N} {j} (transport (\lam (z : Nat) => leN j z = true) (inv e) jn) *> pmap (\lam (z : Nat) => natSub z j) e
+  => isub-small {N} {j} (rewrite e jn) *> pmap (\lam (z : Nat) => natSub z j) e
 
 \func next-index {i : Int32} {n : Nat} (im : ltN i n = true) (s : leN n 500 = true) : iadd i 1 = {Nat} suc i
-  => iadd-small {i} {1} (leN-ltN-trans {suc i} {500} {4294967296} (leN-trans {suc i} (ltN-to-leN {i} {n} im) s) idp)
+  => iadd-small {i} {1} (leN-ltN-trans {suc i} {500} {4294967296} (leN-trans (ltN-to-leN im) s) idp)
 
 \func minDistance-ok (w1 w2 : KString) (s1 : leN w1.len 500 = true) (s2 : leN w2.len 500 = true) (f : Nat) (enough : leN 1001 f = true)
   : Returns (\lam (r : Int32) => r = {Nat} dist w1 w2) (Solution.minDistance (suc f) mkSolution w1 w2)
@@ -335,20 +340,20 @@
           | P (r : Int32) : \Prop => r = {Nat} dist w1 w2
           | eM : M = {Nat} m => mod-small {m} {4294967296} (leN-ltN-trans {m} {500} {4294967296} s1 idp)
           | eN : N = {Nat} n => mod-small {n} {4294967296} (leN-ltN-trans {n} {500} {4294967296} s2 idp)
-          | pM : isNeg M = false => nonneg eM (leN-trans {m} {500} {1000} s1 idp)
-          | pN : isNeg N = false => nonneg eN (leN-trans {n} {500} {1000} s2 idp)
+          | pM : isNeg M = false => nonneg eM (leN-trans s1 idp)
+          | pN : isNeg N = false => nonneg eN (leN-trans s2 idp)
           | M1 : iadd M 1 = {Nat} suc m => small32 eM s1
           | N1 : iadd N 1 = {Nat} suc n => small32 eN s2
-          | bM : ltN (suc M) 2147483648 = true => transport (\lam (z : Nat) => ltN (suc z) 2147483648 = true) (inv eM) (leN-ltN-trans {suc m} {501} {2147483648} s1 idp)
-          | bN : ltN (suc N) 2147483648 = true => transport (\lam (z : Nat) => ltN (suc z) 2147483648 = true) (inv eN) (leN-ltN-trans {suc n} {501} {2147483648} s2 idp)
-          | row-M : ltN M (suc m) = true => transport (\lam (z : Nat) => ltN z (suc m) = true) (inv eM) (ltN-suc m)
-          | col-N : ltN N (suc n) = true => transport (\lam (z : Nat) => ltN z (suc n) = true) (inv eN) (ltN-suc n)
+          | bM : ltN (suc M) 2147483648 = true => rewrite eM (leN-ltN-trans {suc m} {501} {2147483648} s1 idp)
+          | bN : ltN (suc N) 2147483648 = true => rewrite eN (leN-ltN-trans {suc n} {501} {2147483648} s2 idp)
+          | row-M : ltN M (suc m) = true => rewrite eM (ltN-suc m)
+          | col-N : ltN N (suc n) = true => rewrite eN (ltN-suc n)
           | g0 : Grid => arr (arr 2147483647 (iadd N 1) leaf) (iadd M 1) leaf
           | shape : Shape g0 (suc m) (suc n) => (M1, \lam _ _ => N1)
      \in returns-bind {_} {_} {P} {_} {_} {g0} (gNewOf-ok {Int32} {2147483647} {iadd N 1} {iadd M 1}
-             (nonneg M1 (leN-trans {suc m} {501} {1000} s1 idp))
+             (nonneg M1 (leN-trans s1 idp))
              (transport (\lam (z : Nat) => eqN z 0 = false) (inv M1) idp)
-             (nonneg N1 (leN-trans {suc n} {501} {1000} s2 idp)))
+             (nonneg N1 (leN-trans s2 idp)))
         -- the last row
         (forR-returns {Grid} {Int32} (\lam j more g => \Sigma (UpTo N j more) (Good w1 w2 (R1 w1 w2 j) g)) P (\lam j more => upto-left N j more) {N} {1}
           (\lam j g again I ih =>
@@ -371,46 +376,46 @@
                 -- the other cells, from the last to the first
                 forR-returns {Grid} {Int32} (\lam i more g => \Sigma (leN (downTo-left i more) m = true) (Good w1 w2 (R3 w1 w2 (downTo-left i more)) g)) P (\lam i more => downTo-left i more) {0} {neg32 1}
                   (\lam i g again I ih =>
-                    \let | im : ltN i m = true => leN-to-ltN {i} {m} I.1
+                    \let | im : ltN i m = true => leN-to-ltN I.1
                          | i-in : ltN i (suc m) = true => leN-ltN-trans (leN-of-ltN im) (ltN-suc m)
                          | i1 : iadd i 1 = {Nat} suc i => next-index im s1
-                         | i1-in : ltN (iadd i 1) (suc m) = true => transport (\lam (z : Nat) => ltN z (suc m) = true) (inv i1) im
+                         | i1-in : ltN (iadd i 1) (suc m) = true => rewrite i1 im
                     \in forR-returns {Grid} {Int32} (\lam j more g => \Sigma (leN (downTo-left j more) n = true) (Good w1 w2 (R4 w1 w2 i (downTo-left j more)) g)) P (\lam j more => downTo-left j more) {0} {neg32 1}
                       (\lam j g again I ih =>
-                        \let | jn : ltN j n = true => leN-to-ltN {j} {n} I.1
+                        \let | jn : ltN j n = true => leN-to-ltN I.1
                              | j-in : ltN j (suc n) = true => leN-ltN-trans (leN-of-ltN jn) (ltN-suc n)
                              | j1 : iadd j 1 = {Nat} suc j => next-index jn s2
-                             | j1-in : ltN (iadd j 1) (suc n) = true => transport (\lam (z : Nat) => ltN z (suc n) = true) (inv j1) jn
-                             | below : cell g (iadd i 1) j = {Nat} rest w1 w2 (suc i) j => pmap (\lam (z : Nat) => cell g z j) i1 *> I.2.2 (suc i) j (ltN-to-leN {i} {m} im) (leN-of-ltN jn) (inr (inl (ltN-suc i)))
-                             | right : cell g i (iadd j 1) = {Nat} rest w1 w2 i (suc j) => pmap (\lam (z : Nat) => cell g i z) j1 *> I.2.2 i (suc j) (leN-of-ltN im) (ltN-to-leN {j} {n} jn) (inr (inr (idp, leN-refl {suc j})))
-                             | both : cell g (iadd i 1) (iadd j 1) = {Nat} rest w1 w2 (suc i) (suc j) => pmap2 (\lam (z u : Nat) => cell g z u) i1 j1 *> I.2.2 (suc i) (suc j) (ltN-to-leN {i} {m} im) (ltN-to-leN {j} {n} jn) (inr (inl (ltN-suc i)))
+                             | j1-in : ltN (iadd j 1) (suc n) = true => rewrite j1 jn
+                             | below : cell g (iadd i 1) j = {Nat} rest w1 w2 (suc i) j => pmap (\lam (z : Nat) => cell g z j) i1 *> I.2.2 (suc i) j (ltN-to-leN im) (leN-of-ltN jn) (inr (inl (ltN-suc i)))
+                             | right : cell g i (iadd j 1) = {Nat} rest w1 w2 i (suc j) => pmap (\lam (z : Nat) => cell g i z) j1 *> I.2.2 i (suc j) (leN-of-ltN im) (ltN-to-leN jn) (inr (inr (idp, leN-refl {suc j})))
+                             | both : cell g (iadd i 1) (iadd j 1) = {Nat} rest w1 w2 (suc i) (suc j) => pmap2 (\lam (z u : Nat) => cell g z u) i1 j1 *> I.2.2 (suc i) (suc j) (ltN-to-leN im) (ltN-to-leN jn) (inr (inl (ltN-suc i)))
                              | next (v : Int32) (e : v = {Nat} rest w1 w2 i j) => ih (gset g i j v)
-                                 (transport (\lam (z : Nat) => leN z n = true) (inv (downTo-left-next {j})) (leN-of-ltN jn),
+                                 (rewrite (downTo-left-next {j}) (leN-of-ltN jn),
                                   good-set I.2 i j v e (\lam a b _ _ => grow4 w1 w2 (downTo-left-next {j}) a b))
                         \in returns-row I.2.1 {i} i-in (returns-sGet {_} {P} {w1} {i} im (returns-sGet {_} {P} {w2} {j} jn
                               (returns-if
-                                (\lam q => returns-row I.2.1 {iadd i 1} i1-in (returns-cell I.2.1 {iadd i 1} {iadd j 1} i1-in j1-in
-                                  (returns-set I.2.1 {i} {j} i-in j-in (next _ (both *> inv (rest-step w1 w2 i j im jn *> if-then q))))))
-                                (\lam q => returns-row I.2.1 {iadd i 1} i1-in (returns-cell I.2.1 {iadd i 1} {j} i1-in j-in
-                                  (returns-row I.2.1 {i} i-in (returns-cell I.2.1 {i} {iadd j 1} i-in j1-in
-                                    (returns-row I.2.1 {iadd i 1} i1-in (returns-cell I.2.1 {iadd i 1} {iadd j 1} i1-in j1-in
-                                      (returns-set I.2.1 {i} {j} i-in j-in (next _ (new-cell (leN-plus s1 s2) im jn below right both q)))))))))))))
+                                (\lam q => returns-grid-cell I.2.1 {iadd i 1} {iadd j 1} i1-in j1-in
+                                  (returns-set I.2.1 {i} {j} i-in j-in (next _ (both *> inv (rest-step w1 w2 i j im jn *> if-then q)))))
+                                (\lam q => returns-grid-cell I.2.1 {iadd i 1} {j} i1-in j-in
+                                  (returns-grid-cell I.2.1 {i} {iadd j 1} i-in j1-in
+                                    (returns-grid-cell I.2.1 {iadd i 1} {iadd j 1} i1-in j1-in
+                                      (returns-set I.2.1 {i} {j} i-in j-in (next _ (new-cell (leN-plus s1 s2) im jn below right both q))))))))))
                       (\lam j g I => downTo-down {j})
-                      (\lam j g J => ih g (transport (\lam (z : Nat) => leN z m = true) (inv (downTo-left-next {i})) (leN-of-ltN im),
+                      (\lam j g J => ih g (rewrite (downTo-left-next {i}) (leN-of-ltN im),
                                          good-region J.2 (\lam a b _ _ => end4 w1 w2 (downTo-left-next {i}) a b)))
                       f (isub N 1) (ige (isub N 1) 0) g
-                      (transport (\lam (z : Nat) => leN z n = true) (inv (downTo-start pN *> eN)) (leN-refl {n}),
+                      (rewrite (downTo-start pN *> eN) (leN-refl {n}),
                        good-region I.2 (\lam a b _ bn => start4 w1 w2 (downTo-start pN *> eN) a b bn))
                       (fuel-down (downTo-start pN *> eN) s2 enough))
                   (\lam i g I => downTo-down {i})
-                  (\lam i g I => returns-row I.2.1 {0} idp (returns-cell I.2.1 {0} {0} idp idp (returns-pure (I.2.2 0 0 (leN-0 {m}) (leN-0 {n}) (inr idp)))))
+                  (\lam i g I => returns-grid-cell I.2.1 {0} {0} idp idp (returns-pure (I.2.2 0 0 (leN-0 {m}) (leN-0 {n}) (inr idp))))
                   f (isub M 1) (ige (isub M 1) 0) g
-                  (transport (\lam (z : Nat) => leN z m = true) (inv (downTo-start pM *> eM)) (leN-refl {m}),
+                  (rewrite (downTo-start pM *> eM) (leN-refl {m}),
                    good-region I.2 (\lam a b am _ => start3 w1 w2 (upto-end {M} {i} eM I.1) (downTo-start pM *> eM) a b am))
                   (fuel-down (downTo-start pM *> eM) s1 enough))
               f 0 (ile 0 M) g (upto-start {0} {M} idp pM, good-region I.2 (\lam a b _ bn => start2 w1 w2 (upto-end {N} {j} eN I.1) a b bn))
               (fuel-upto eM s1 enough (ile 0 M)))
-          f 0 (ile 0 N) g0 (upto-start {0} {N} idp pN, (shape, \lam a b _ _ r => absurd (false/=true (inv (ltN-0-right {b}) *> r.2))))
+          f 0 (ile 0 N) g0 (upto-start {0} {N} idp pN, (shape, \lam a b _ _ r => ltN-zero-elim {b} r.2))
           (fuel-upto eN s2 enough (ile 0 N)))
 
 \func statement-proof : statement => \lam w1 w2 inp =>
