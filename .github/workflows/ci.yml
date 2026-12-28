@@ -9,8 +9,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      # kt2ard needs Arend 1.13 (langVersion in the arend.yaml files), which has no release yet, so
-      # the CLI is built from source at this commit. Bump it together with langVersion.
+      # Build the Arend 1.13 CLI and arend-lib from the same commit. Bump it together with langVersion.
       AREND_COMMIT: 93c3a52fb5000f6e52d68c1cb717d3dd95694247
     steps:
       - uses: actions/checkout@v4

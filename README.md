@@ -18,11 +18,14 @@ Plans and design notes: [`samples/SUBSET.md`](samples/SUBSET.md) (the Kotlin sub
 
 ## Building and checking
 
-Requirements: JDK 21, and the `arend` CLI on the `PATH` (or `-Parend=<path>`). kt2ard needs Arend
-1.13, which has no release yet: build it from [arend-lang/Arend](https://github.com/arend-lang/Arend)
-with `./gradlew :cli:jarDep :arend-lib:meta:libZip` (CI pins the commit in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
-Copy `arend-lib/meta/build/distributions/arend-lib.zip` from that checkout into the CertiKotlin
-repository root. The hand-written sample proofs use the tactics compiled into this archive.
+Use JDK 21 and download `Arend.jar` and `arend-lib.zip` from the [Arend 1.13.0 release](https://github.com/arend-lang/Arend/releases/tag/v1.13.0).
+Place `arend-lib.zip` in the repository root for the hand-written sample proofs. Put an executable
+wrapper named `arend` on your `PATH`, or pass its path to Gradle with `-Parend=<path>`. The wrapper
+should run `exec java -jar /path/to/Arend.jar "$@"`.
+
+To reproduce CI's source build, check out the Arend commit pinned in the [CI workflow](.github/workflows/ci.yml).
+Run `./gradlew :cli:jarDep :arend-lib:meta:libZip` in that checkout and copy
+`arend-lib/meta/build/distributions/arend-lib.zip` into this repository's root.
 
 ```sh
 ./gradlew check                       # all of the following

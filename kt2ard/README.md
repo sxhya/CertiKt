@@ -598,9 +598,8 @@ or the one `-Parend=<path>` names, and fail if there is none: generated code and
 until Arend has checked them. `-PskipArend` runs without it, skipping those checks explicitly. Each
 run of the CLI is stopped after `-ParendTimeout` seconds (300 by default) and then fails: Arend does
 not finish when a proof makes it expand a large literal (kotlin-shared README, "Evaluation"). kt2ard
-needs Arend 1.13 (`langVersion` in the `arend.yaml` files), which is not released yet; CI builds the
-CLI from [arend-lang/Arend](https://github.com/arend-lang/Arend) at the commit pinned in
-`.github/workflows/ci.yml`.
+needs Arend 1.13 (`langVersion` in the `arend.yaml` files). For the released CLI and matching
+`arend-lib.zip`, see the [build instructions](../README.md#building-and-checking).
 
 The JVM run covers all 30 problems and every case, JVM-only ones included, and every `tests.json`
 expectation holds.
