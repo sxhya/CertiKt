@@ -39,7 +39,7 @@ public class KtAutoExtension implements ArendExtension {
     ModulePath module = ModulePath.fromString("Kt.Auto");
     List<LongName> names = new ArrayList<>();
     Names.DEFINITIONS.forEach((from, definitions) -> {
-      contributor.declare(module, ModulePath.fromString(from), definitions.stream().filter(n -> !n.startsWith("Bool.") && !n.startsWith("Or.")).toArray(String[]::new));
+      contributor.declare(module, ModulePath.fromString(from), java.util.stream.Stream.concat(from.equals("Kt.Base") ? java.util.stream.Stream.of("Maybe") : java.util.stream.Stream.empty(), definitions.stream().filter(n -> !n.contains("."))).toArray(String[]::new));
       for (String name : definitions) names.add(LongName.fromString(name));
     });
     contributor.declare(text("Proves comparisons and equations of Nat, Int32 and non-negative Int by linear arithmetic, from the hypotheses. " +

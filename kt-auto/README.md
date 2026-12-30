@@ -31,15 +31,32 @@ same hypotheses. Products are compared factor by factor, and bounded by the boun
 
 - introduces parameters, and takes `\Sigma`, `and`, `or`, `not` and `Or` apart, in goals and hypotheses;
 - uses quantified hypotheses, at the indices at which arrays are read;
-- tries these indices as witnesses for `\Sigma (i : Nat) ...`;
+- tries these indices as witnesses for `\Sigma (i : Nat) ...`, and finds other witnesses by matching (`p' := x` for `just x = just p'`);
+- uses equations of data: after `t = just n` it works with `just n`, on which functions compute;
+- splits a variable of a data type (`Maybe`, a value class) that a function is waiting for;
+- reads arrays after a write, `nth (aset xs i v) j`;
+- uses a hypothesis about `i` for an equal number: `P (suc i)` for `P (iinc i)`;
+- fills in records of goals: `\func goals : maxArea-goals invs => kt-auto`. To prove some of the fields by hand, give these in
+  the type: `maxArea-goals invs { | ret24 pre c8 inv c => ... } => kt-auto`;
 - splits cases, at most 5 deep: on `Or`, on premises of quantified hypotheses, on `if`, and on which argument of `natMax`,
   `natMin` or `natSub` is larger.
 
-`kt-auto (e_1, ..., e_n)` also uses the facts and lemmas `e_i`. A lemma has to be about numbers and array elements that occur.
+`kt-auto (e_1, ..., e_n)` also uses the facts and lemmas `e_i`. For a lemma its **name** is enough: the tactic finds the
+arguments, by matching the conclusion with the goal and with terms that occur, and premises with what is known. So
 
-They do **no induction**, do not look into recursive functions (`natSum n f` is just a number), do not rewrite with equations
-between data (`t = just n`), and do not step through code: that is what the generated goals are for. Signed values that may be
-negative are only compared where their signs are known.
+```arend
+\func every-combine {t : Maybe TreeNode} {p q s : Int32 -> Bool} (f : \Pi (x : Int32) -> p x -> q x -> s x)
+  (a : every p t) (b : every q t) : every s t \elim t
+  | nothing => idp
+  | just (mkTreeNode v l r) => kt-auto (every-combine)
+```
+
+is a proof by induction: the choice to do one, and on what, is yours, and the function's own name gives the hypothesis. A
+lemma's premise that is not known is looked for among the other lemmas.
+
+They do not choose an induction or an invariant, and do not step through code: that is what the generated goals are for. If the
+choice of a lemma's arguments is the point of a proof, apply the lemma yourself: with many candidates the search gives up.
+Arithmetic on signed values that may be negative is out of reach, but not their order (`ilt`, `ile`, `toZ a <=Z toZ b`).
 
 If a goal is not proved, the error shows what the tactic knew. A fact that is missing there is what the invariant lacks,
 or a lemma to pass. Unneeded lemmas cost case splits, so pass only what the goal is about.
@@ -68,7 +85,7 @@ The tactics are an Arend extension in Java. Arend loads its classes from `ext/`,
 
 ```sh
 ./gradlew :kt2ard:compileKtAuto   # compiles meta/ into ext/
-./gradlew :kt2ard:testKtAuto      # test/Kt/AutoTest.ard has to be proved, the goals in rejected/ refused
+./gradlew :kt2ard:testKtAuto      # the tests in test/ have to be proved, the goals in rejected/ refused
 ```
 
 `KT_AUTO_DEBUG=1 arend --no-daemon ...` prints what the tactics try.

@@ -212,7 +212,7 @@ tasks.register("testKtAuto") {
                 log.delete()
             }
         }
-        for (args in listOf(arrayOf(ktAutoDir.asFile.path), arrayOf(ktAutoDir.asFile.path, "-t", "Kt.AutoTest"))) {
+        for (args in listOf(arrayOf(ktAutoDir.asFile.path), arrayOf(ktAutoDir.asFile.path, "-t", "Kt.AutoTest", "Kt.AutoDataTest"))) {
             val output = arend(*args)
             if ("--- Done" !in output || "[ERROR]" in output || "[GOAL]" in output) throw GradleException("kt-auto does not typecheck:\n$output")
         }

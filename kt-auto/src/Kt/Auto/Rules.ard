@@ -18,6 +18,7 @@
 \import Kt.Ring
 \import Kt.Integers
 \import Kt.Arrays (fin-eqN)
+\import Kt.Models (alen-aset, nth-aset, nth-aset-other)
 \open Nat (+, *, div, mod)
 
 -- Value rules: Int32
@@ -89,6 +90,16 @@
   | suc m => fin-lt {suc m} (n mod suc m)
 \func div-mod (n m : Nat) : m * (n div m) + n mod m = n => Nat.divModProp n m
 
+-- Arrays after a write. These rules are for `alen (aset xs i v)` and `nth (aset xs i v) j`, and take `xs i v` and `j`.
+
+\func alen-write {A : \Type} (xs : Arr A) (i : Nat) (v : A) : alen (aset xs i v) = alen xs => alen-aset xs i v
+\func nth-write-same {A : \Type} (xs : Arr A) (i : Int32) (v : A) (j : Nat) (p : i <= j) (q : j <= i) : nth (aset xs i v) j = v
+  => nth-aset xs i v j *> if-then (le-eq p q)
+\func nth-write-before {A : \Type} (xs : Arr A) (i : Nat) (v : A) (j : Nat) (p : suc j <= i) : nth (aset xs i v) j = nth xs j
+  => nth-aset-other xs i j v (gt-neq p)
+\func nth-write-after {A : \Type} (xs : Arr A) (i : Nat) (v : A) (j : Nat) (p : suc i <= j) : nth (aset xs i v) j = nth xs j
+  => nth-aset-other xs i j v (lt-neq p)
+
 -- Case rules
 
 \func natSub-cases (a b : Nat) : Or (\Sigma (b <= a) (natSub a b + b = a)) (\Sigma (a < b) (natSub a b = 0))
@@ -111,6 +122,74 @@
   => transport (\lam s => iltSign s (isNeg b) (a < b) = true) (inv p) (transport (\lam s => iltSign true s (a < b) = true) (inv (small-of q)) idp)
 \func ilt-pos (a b : Int32) (p : a < 2147483648) (q : 2147483648 <= b) : ilt a b = false
   => transport (\lam s => iltSign s (isNeg b) (a < b) = false) (inv (small-of p)) (transport (\lam s => iltSign false s (a < b) = false) (inv q) idp)
+-- | Where a signed value is in the order of `Int`: `ilt` is `<` on ranks, whatever the signs. Kotlin's 0 has the rank 2^31.
+-- An `\sfunc`, since Arend must not compute `rank 0`: that would add 2^31 to an unknown number in `rank-value`.
+\sfunc rank (x : Int32) : Nat => rank-by (isNeg x) x
+
+\func rank-by (negative : Bool) (x : Int32) : Nat \elim negative
+  | true => natSub x 2147483648
+  | false => natSub 4294967296 (natSub 2147483648 x)
+
+\func ilt-rank (a b : Int32) : ilt a b = (rank a < rank b)
+  => ranked (isNeg a) (isNeg b) idp idp *> inv (pmap2 ltN (\peval rank a) (\peval rank b))
+  \where {
+    \func ranked {a b : Int32} (s t : Bool) (p : isNeg a = s) (q : isNeg b = t) : iltSign (isNeg a) (isNeg b) (a < b) = (rank-by (isNeg a) a < rank-by (isNeg b) b)
+      => transport (\lam s => iltSign s (isNeg b) (a < b) = (rank-by s a < rank-by (isNeg b) b)) (inv p)
+           (transport (\lam t => iltSign s t (a < b) = (rank-by s a < rank-by t b)) (inv q) (signs s t p q))
+
+    \func signs {a b : Int32} (s t : Bool) (p : isNeg a = s) (q : isNeg b = t) : iltSign s t (a < b) = (rank-by s a < rank-by t b) \elim s, t
+      | true, true => inv (sub-both {a} {b} {2147483648} p q)
+      | true, false => inv (cross {a} {b} {4294967296} {2147483648} (fin-lt a) p idp)
+      | false, true => inv (leN-elim (leN-of-ltN (cross {b} {a} {4294967296} {2147483648} (fin-lt b) q idp)))
+      | false, false => inv (twice {a} {b} {4294967296} {2147483648} (leN-of-ltN (small-lt p)) (leN-of-ltN (small-lt q)) idp)
+
+    \func sub-both {a b h : Nat} (p : h <= a) (q : h <= b) : (natSub a h < natSub b h) = (a < b) \elim a, b, h
+      | a, b, 0 => pmap2 ltN (natSub-0 {a}) (natSub-0 {b})
+      | 0, _, suc h => absurd (false/=true p)
+      | suc a, 0, suc h => absurd (false/=true q)
+      | suc a, suc b, suc h => sub-both {a} {b} {h} p q
+
+    \func cross {a b m h : Nat} (am : a < m) (ha : h <= a) (hm : h <= m) : natSub a h < natSub m (natSub h b)
+      => ltN-leN-trans {natSub a h} {natSub m h} {natSub m (natSub h b)} (sub-both {a} {m} {h} ha hm *> am) (natSub-mono-r {m} {natSub h b} {h} (natSub-le {h} {b}))
+
+    \func reversed {n i j : Nat} (p : i <= n) (q : j <= n) : (natSub n j < natSub n i) = (i < j) \elim n, i, j
+      | n, 0, 0 => ltN-irrefl {natSub n 0}
+      | 0, 0, suc j => absurd (false/=true q)
+      | 0, suc i, _ => absurd (false/=true p)
+      | suc n, 0, suc j => leN-ltN-trans {natSub n j} {n} {suc n} (natSub-le {n} {j}) (ltN-suc n)
+      | suc n, suc i, 0 => leN-elim (leN-trans {natSub n i} {n} {suc n} (natSub-le {n} {i}) (leN-suc {n}))
+      | suc n, suc i, suc j => reversed {n} {i} {j} p q
+
+    \func twice {a b m h : Nat} (p : a <= h) (q : b <= h) (hm : h <= m) : (natSub m (natSub h a) < natSub m (natSub h b)) = (a < b)
+      => reversed {m} {natSub h b} {natSub h a} (leN-trans {natSub h b} {h} {m} (natSub-le {h} {b}) hm) (leN-trans {natSub h a} {h} {m} (natSub-le {h} {a}) hm) *> reversed {h} {a} {b} p q
+  }
+
+-- | On signed values, `<=` of `toZ` is `<=` of ranks.
+\func leZ-rank (a b : Int32) : (toZ a <=Z toZ b) = (rank a <= rank b)
+  => inv (not-not (toZ a <=Z toZ b)) *> pmap not (inv (ilt-toZ b a) *> ilt-rank b a)
+
+-- Value rules for `rank`
+\func rank-value (x : Int32) (p : x < 2147483648) : rank x = rank 0 + x
+  => shifted {4294967296} {2147483648} {x} {rank 0} {rank x} ((\peval rank x) *> pmap (\lam s => rank-by s x) (small-of p)) (\peval rank 0) (leN-of-ltN p) idp
+  \where
+    \func shifted {m h x r0 r : Nat} (e : r = natSub m (natSub h x)) (e0 : r0 = natSub m (natSub h 0)) (p : x <= h) (q : h <= m) : r = r0 + x
+      => \let | d => natSub h x
+              | dx : d + x = h => natSub-plus p
+              | dm : natSub m d + d = m => natSub-plus (leN-trans {d} {h} {m} (natSub-le {h} {x}) q)
+              | s : natSub m h + x + d = m => plus-assoc (natSub m h) x d *> pmap (natSub m h +) (plus-comm x d *> dx) *> natSub-plus q
+         \in e *> plus-cancel-r d (dm *> inv s) *> pmap (`+ x) (pmap (natSub m) (inv (natSub-0 {h})) *> inv e0)
+\func rank-negative (x : Int32) (p : 2147483648 <= x) : rank x < rank 0
+  => transport2 ((\peval rank x) *> pmap (\lam s => rank-by s x) p) (\peval rank 0) (ilt-rank.cross {x} {0} {4294967296} {2147483648} (fin-lt x) p idp)
+  \where
+    \func transport2 {a b a' b' : Nat} (p : a = a') (q : b = b') (h : a' < b') : a < b
+      => transport (\lam z => z < b = true) (inv p) (transport (\lam z => a' < z = true) (inv q) h)
+
+-- The other way round: what a rank says about the sign.
+\func rank-not-negative (x : Int32) (p : rank 0 <= rank x) : x < 2147483648
+  => ltN-cases x 2147483648 (\lam q => q) (\lam q => absurd (clash (rank-negative x q) (leN-elim p)))
+\func rank-below-zero (x : Int32) (p : suc (rank x) <= rank 0) : 2147483648 <= x
+  => ltN-cases x 2147483648 (\lam q => absurd (clash (leN-to-ltN p) (leN-elim (transport (\lam z => rank 0 <= z = true) (inv (rank-value x q)) (leN-plus-r {rank 0} {x}))))) (\lam q => q)
+
 \func if-true-test {A : \Type} (c : Bool) (x y : A) (p : c = true) : if c x y = x => if-then p
 \func if-false-test {A : \Type} (c : Bool) (x y : A) (p : c = false) : if c x y = y => if-else p
 
@@ -191,6 +270,10 @@
 \func not-of-true {a : Bool} (p : a = true) : not a = false => pmap not p
 \func bool-of {a b v : Bool} (r : a = b) (p : b = v) : a = v => r *> p
 \func bool-to {a b v : Bool} (r : a = b) (p : a = v) : b = v => inv r *> p
+
+\func nothing-just {A : \Type} {a : A} (p : nothing = just a) : Empty => nothing/=just p
+\func just-nothing {A : \Type} {a : A} (p : just a = nothing) : Empty => nothing/=just (inv p)
+\func just-just {A : \Type} {a b : A} (p : just a = just b) : a = b => pmap (maybe a (\lam x => x)) p
 
 \func or-split {A B C : \Type} (o : Or A B) (f : A -> C) (g : B -> C) : C \elim o
   | inl a => f a

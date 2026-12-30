@@ -15,3 +15,8 @@
 \func n6 {a b : Nat} : natSub a b Nat.+ b = a => kt-auto
 \func n7 : Empty => kt-auto
 \func n8 {a b c d : Nat} (o : Or (a < b) (b < c)) (o' : Or (c < d) (d < a)) : natMax (natMax a b) (natMax c d) < natMin (natSub a b) c => kt-auto
+\func n9 {A : \Type} {m : Maybe A} (c : isNothing m = false) : m = nothing => kt-auto
+\func n10 {a b c : Int32} (p : ilt a b) (q : ilt c b) : ilt a c => kt-auto
+\func n11 {xs : Arr Int32} {i j : Int32} (v : Int32) : nth (aset xs i v) j = nth xs j => kt-auto
+\func n12 {P : Nat -> \Type} {a b : Nat} (p : P a) (q : a <= b) : P b => kt-auto
+\func n13 {f : Nat -> Nat} (lt : \Pi (n : Nat) -> n < 3 -> f n <= 1) : f 3 <= 1 => kt-auto

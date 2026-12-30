@@ -1,21 +1,26 @@
 package certikotlin.auto;
 
 import org.arend.ext.ArendPrelude;
+import org.arend.extImpl.UncheckedExpressionImpl;
 import org.arend.ext.concrete.ConcreteFactory;
 import org.arend.ext.concrete.ConcreteSourceNode;
 import org.arend.ext.concrete.expr.ConcreteArgument;
 import org.arend.ext.concrete.expr.ConcreteExpression;
+import org.arend.ext.concrete.expr.ConcreteReferenceExpression;
+import org.arend.ext.concrete.ConcreteClassElement;
+import org.arend.ext.core.definition.CoreClassField;
 import org.arend.ext.core.context.CoreBinding;
 import org.arend.ext.core.context.CoreEvaluatingBinding;
 import org.arend.ext.core.context.CoreParameter;
 import org.arend.ext.core.definition.CoreDefinition;
 import org.arend.ext.core.body.CoreBody;
+import org.arend.ext.core.body.CoreElimBody;
+import org.arend.ext.core.body.CoreElimClause;
+import org.arend.ext.core.body.CorePattern;
 import org.arend.ext.core.definition.CoreFunctionDefinition;
 import org.arend.ext.core.expr.*;
 import org.arend.ext.core.ops.CMP;
-import org.arend.ext.core.level.LevelSubstitution;
 import org.arend.ext.core.ops.NormalizationMode;
-import org.arend.ext.core.ops.SubstitutionPair;
 import org.arend.ext.error.ErrorReporter;
 import org.arend.ext.error.GeneralError;
 import org.arend.ext.error.TypecheckingError;
@@ -40,6 +45,10 @@ import java.util.function.Supplier;
 final class Prover {
   private static final BigInteger HALF = BigInteger.TWO.pow(31);
   private static final Set<String> BINARY = Set.of("natMax", "natMin", "natSub");
+  /** Functions that say nothing about what a lemma is about. */
+  private static final Set<String> STRUCTURE = Set.of("and", "or", "not", "if", "ltN", "leN", "eqN", "<=Z", "+Z", "-Z", "*Z", "toZ", "ilt", "iadd", "isub", "natMax", "natMin", "natSub", "natPred", "imax", "imin", "aset", "nth", "alen", "aSize");
+  /** Functions of the tables that compute on known arguments. */
+  private static final Set<String> EVALUATED = Set.of("nth", "alen", "aset", "isNothing");
   private static final int ROUNDS = 40;
   private static final boolean DEBUG = System.getenv("KT_AUTO_DEBUG") != null;
 
@@ -58,7 +67,7 @@ final class Prover {
   private final ConcreteFactory f;
   private final ArendPrelude prelude;
   private final KtAutoMeta meta;
-  private final List<? extends ConcreteExpression> hints;
+  private List<? extends ConcreteExpression> hints;
   private final Map<ArendRef, String> names = new HashMap<>();
 
   private final List<CoreExpression> atoms = new ArrayList<>();
@@ -73,8 +82,20 @@ final class Prover {
   private final List<CoreExpression> indices = new ArrayList<>();
   /** Hypotheses `b = b'` between unknown booleans. */
   private final List<Known> equations = new ArrayList<>();
+  /** What atoms are equal to by the rule for `iadd`: `i + 1` for `iadd i 1`, on which functions compute. */
+  private final Map<Integer, Known> values = new HashMap<>();
+  private final List<Lemma> lemmas = new ArrayList<>();
+  private boolean asStated = true;
+  /** Premises of lemmas that could not be proved. */
+  private final List<CoreExpression> wanted = new ArrayList<>();
+  private boolean newlyWanted;
+  /** How often lemmas have been matched. */
+  private int attempts;
   private final List<CoreExpression> premises = new ArrayList<>();
   private final Map<Integer, BigInteger> productBounds = new HashMap<>();
+  private int binders;
+  /** Bound variables that have been matched with others. */
+  private final Map<CoreBinding, CoreBinding> renamed = new HashMap<>();
   private final Set<String> applied = new HashSet<>();
   /** A proof of `Empty`, once the facts contradict each other. */
   private ConcreteExpression absurdity;
@@ -92,6 +113,10 @@ final class Prover {
     meta.refs.forEach((name, ref) -> names.put(ref, name));
     names.put(prelude.getModRef(), "%");
     names.put(prelude.getDivRef(), "/");
+  }
+
+  private List<CoreBinding> context() {
+    return tc.getFreeBindingsList().stream().filter(b -> !meta.hidden.contains(b)).toList();
   }
 
   // Building terms
@@ -127,6 +152,7 @@ final class Prover {
 
   /** Typechecks [e], or gives null and leaves no trace. */
   private TypedExpression typed(ConcreteExpression e, CoreExpression type) {
+    if (++meta.work[0] > KtAutoMeta.LIMIT) return null;
     if (DEBUG) System.err.println("  ? " + e);
     return attempt(() -> tc.typecheck(e, type));
   }
@@ -184,9 +210,23 @@ final class Prover {
     return e;
   }
 
+  /** Whether terms of [type] are proofs, or pairs with a proof in them: these are never looked into, since Arend would evaluate them. */
+  private boolean isProof(CoreExpression type) {
+    if (type == null) return true;
+    type = type.getUnderlyingExpression();
+    if (type instanceof CorePathTypeExpression) return true;
+    if (type instanceof CorePiExpression pi) return isProof(pi.getCodomain());
+    if (type instanceof CoreFunCallExpression || type instanceof CoreAppExpression) type = type.normalize(NormalizationMode.WHNF).getUnderlyingExpression();
+    if (type instanceof CorePathTypeExpression) return true;
+    if (type instanceof CoreSigmaExpression sigma) {
+      for (CoreParameter p = sigma.getParameters(); p.hasNext(); p = p.getNext()) if (isProof(p.getType())) return true;
+    }
+    return false;
+  }
+
   private CoreExpression step(CoreExpression e) {
     if (e instanceof CoreReferenceExpression ref) {
-      return ref.getBinding() instanceof CoreEvaluatingBinding b ? b.getExpression() : null;
+      return ref.getBinding() instanceof CoreEvaluatingBinding b && !isProof(b.getType()) ? b.getExpression() : null;
     }
     if (e instanceof CoreProjExpression proj) {
       CoreExpression tuple = strip(proj.getExpression());
@@ -209,25 +249,76 @@ final class Prover {
         CoreExpression n = e.normalize(NormalizationMode.WHNF);
         if (n instanceof CoreIntegerExpression || n instanceof CoreConCallExpression) return n;
       }
-      if (names.containsKey(def.getRef()) && !"nth".equals(names.get(def.getRef()))) return null;
+      if (names.containsKey(def.getRef()) && !EVALUATED.contains(names.get(def.getRef()))) return null;
       if (!(def instanceof CoreFunctionDefinition fun) || fun.getKind() == CoreFunctionDefinition.Kind.LEMMA || fun.getKind() == CoreFunctionDefinition.Kind.SFUNC) return null;
+      if (isProof(fun.getResultType())) return null;
       CoreBody body = fun.getBody();
       if (body instanceof CoreExpression b) {
         if (b.getUnderlyingExpression() instanceof CoreCaseExpression || !def.getRecursiveDefinitions().isEmpty()) return null;
         CoreExpression n = e.unfold(Set.of(def), null, false, false);
         return n == e || n instanceof CoreFunCallExpression c && c.getDefinition() == def ? null : n;
       }
+      // One step, by the clauses: evaluating to the end would also unfold comparisons in the result.
+      if (body instanceof CoreElimBody elim) {
+        CoreExpression r = evaluate(elim, call.getDefCallArguments());
+        if (r != null) return r;
+      }
       CoreExpression n = e.normalize(NormalizationMode.WHNF).getUnderlyingExpression();
       if (n instanceof CoreFunCallExpression c && c.getDefinition() == def) return null;
-      return n instanceof CoreCaseExpression ? null : n;
+      return n instanceof CoreIntegerExpression || n instanceof CoreConCallExpression || n instanceof CoreReferenceExpression ? n : null;
     }
     return null;
   }
 
-  private CoreExpression substitute(CoreExpression e, Map<CoreBinding, CoreExpression> values) {
-    List<SubstitutionPair> pairs = new ArrayList<>();
-    values.forEach((b, v) -> pairs.add(new SubstitutionPair(b, core(v))));
-    return tc.substitute(e, LevelSubstitution.EMPTY, pairs);
+  /** The clause of [body] that [args] match, with their values; null if this cannot be told. */
+  private CoreExpression evaluate(CoreElimBody body, List<? extends CoreExpression> args) {
+    for (CoreElimClause clause : body.getClauses()) {
+      Map<CoreBinding, CoreExpression> values = new HashMap<>();
+      Boolean matches = clause.getPatterns().size() == args.size() ? match(clause.getPatterns(), args, values) : null;
+      if (matches == null) return null;
+      if (matches) return clause.getExpression() == null ? null : substitute(clause.getExpression(), values);
+    }
+    return null;
+  }
+
+  private Boolean match(List<? extends CorePattern> patterns, List<? extends CoreExpression> args, Map<CoreBinding, CoreExpression> values) {
+    if (patterns.size() != args.size()) return null;
+    boolean unknown = false;
+    for (int i = 0; i < patterns.size(); i++) {
+      CorePattern p = patterns.get(i);
+      Boolean m;
+      if (p.getBinding() != null) {
+        values.put(p.getBinding(), args.get(i));
+        m = true;
+      } else {
+        CoreExpression arg = strip(args.get(i));
+        if (p.isAbsurd()) {
+          m = null;
+        } else if (p.getConstructor() == null) {
+          m = arg instanceof CoreTupleExpression t ? match(p.getSubPatterns(), t.getFields(), values) : null;
+        } else if (arg instanceof CoreConCallExpression con) {
+          m = con.getDefinition() != p.getConstructor() ? Boolean.FALSE : match(p.getSubPatterns(), con.getDefCallArguments(), values);
+        } else if (arg instanceof CoreIntegerExpression n && (p.getConstructor() == prelude.getZero() || p.getConstructor() == prelude.getSuc())) {
+          boolean zero = n.getBigInteger().signum() == 0;
+          if (zero || p.getConstructor() == prelude.getZero()) {
+            m = zero == (p.getConstructor() == prelude.getZero());
+          } else {
+            TypedExpression pred = typed(f.number(n.getBigInteger().subtract(BigInteger.ONE)), null);
+            m = pred == null ? null : match(p.getSubPatterns(), List.of(pred.getExpression()), values);
+          }
+        } else {
+          m = null;
+        }
+      }
+      if (Boolean.FALSE.equals(m)) return false;
+      unknown |= m == null;
+    }
+    return unknown ? null : true;
+  }
+
+  /** Substitutes without typechecking, so also under binders. The API gives no way from an unchecked term to one to look at. */
+  private static CoreExpression substitute(CoreExpression e, Map<CoreBinding, CoreExpression> values) {
+    return (CoreExpression) UncheckedExpressionImpl.extract(e.substitute(values));
   }
 
   private CoreExpression literalOrNull(CoreExpression e) {
@@ -236,22 +327,54 @@ final class Prover {
     return n instanceof CoreIntegerExpression ? n : null;
   }
 
+  /** `f` for `\lam x => f x`. */
+  private CoreExpression contract(CoreExpression e) {
+    while (e instanceof CoreLamExpression lam && !lam.getParameters().getNext().hasNext() && lam.getBody().getUnderlyingExpression() instanceof CoreAppExpression app
+      && app.getArgument().getUnderlyingExpression() instanceof CoreReferenceExpression x && x.getBinding() == lam.getParameters().getBinding()
+      && !app.getFunction().findFreeBinding(x.getBinding())) e = strip(app.getFunction());
+    return e;
+  }
+
   /** Whether two terms are the same up to abbreviations. Never evaluates them. */
   private boolean same(CoreExpression a, CoreExpression b) {
     if (a == b) return true;
-    a = strip(a);
-    b = strip(b);
+    // Under a binder nothing is uncovered: its variable is not in the context.
+    a = binders > 0 ? a.getUnderlyingExpression() : contract(strip(a));
+    b = binders > 0 ? b.getUnderlyingExpression() : contract(strip(b));
     if (a == b) return true;
     if (a instanceof CoreIntegerExpression m && b instanceof CoreIntegerExpression n) return m.getBigInteger().equals(n.getBigInteger());
-    if (a instanceof CoreReferenceExpression m && b instanceof CoreReferenceExpression n) return m.getBinding() == n.getBinding();
+    if (a instanceof CoreReferenceExpression m && b instanceof CoreReferenceExpression n) return m.getBinding() == n.getBinding() || renamed.get(m.getBinding()) == n.getBinding();
     if (a instanceof CoreProjExpression m && b instanceof CoreProjExpression n) return m.getField() == n.getField() && same(m.getExpression(), n.getExpression());
     if (a instanceof CoreAppExpression m && b instanceof CoreAppExpression n) return same(m.getFunction(), n.getFunction()) && same(m.getArgument(), n.getArgument());
     if (a instanceof CoreTupleExpression m && b instanceof CoreTupleExpression n) return same(m.getFields(), n.getFields());
     if (a instanceof CoreDefCallExpression m && b instanceof CoreDefCallExpression n && !(a instanceof CoreClassCallExpression)) {
       return m.getDefinition() == n.getDefinition() && same(m.getDefCallArguments(), n.getDefCallArguments());
     }
-    if (a.getClass() != b.getClass()) return false;
-    return tc.compare(a, b, CMP.EQ, marker, false, false, false);
+    if (a instanceof CorePathTypeExpression m && b instanceof CorePathTypeExpression n) return same(m.getLeftArgument(), n.getLeftArgument()) && same(m.getRightArgument(), n.getRightArgument());
+    if (a instanceof CoreLamExpression m && b instanceof CoreLamExpression n) return sameParameters(m.getParameters(), n.getParameters(), false) && sameUnder(m.getBody(), n.getBody());
+    if (a instanceof CorePiExpression m && b instanceof CorePiExpression n) return sameParameters(m.getParameters(), n.getParameters(), true) && sameUnder(m.getCodomain(), n.getCodomain());
+    if (a instanceof CoreSigmaExpression m && b instanceof CoreSigmaExpression n) return sameParameters(m.getParameters(), n.getParameters(), true);
+    if (a instanceof CoreCaseExpression m && b instanceof CoreCaseExpression n) return same(m.getArguments(), n.getArguments()) && a.toString().equals(b.toString());
+    // Not `tc.compare` for anything that computes: it evaluates under binders, whatever it is told.
+    return a.getClass() == b.getClass() && (a instanceof CoreClassCallExpression || a instanceof CoreUniverseExpression) && tc.compare(a, b, CMP.EQ, marker, false, false, false);
+  }
+
+  private boolean sameUnder(CoreExpression a, CoreExpression b) {
+    binders++;
+    try {
+      return same(a, b);
+    } finally {
+      binders--;
+    }
+  }
+
+  /** Whether two parameter lists are the same; what follows them can then be compared, with the second list renamed to the first. */
+  private boolean sameParameters(CoreParameter a, CoreParameter b, boolean types) {
+    for (; a.hasNext() && b.hasNext(); a = a.getNext(), b = b.getNext()) {
+      if (types && !sameUnder(a.getType(), b.getType())) return false;
+      renamed.put(a.getBinding(), b.getBinding());
+    }
+    return a.hasNext() == b.hasNext();
   }
 
   private boolean same(List<? extends CoreExpression> a, List<? extends CoreExpression> b) {
@@ -369,9 +492,33 @@ final class Prover {
     return left == null ? app("refute", row, list, proofs, idp) : app("prove-le", row, l, r, f.number(m[0]), list, proofs, idp);
   }
 
+  /** A proof of `left <= right`, or of `suc left <= right` if [strict]. */
   private ConcreteExpression proveLe(CoreExpression left, CoreExpression right, boolean strict) {
+    // Arend takes `suc` off both sides, and `0 <= n` and `0 < suc n` compute to `true`: then so must the proof's type.
+    while (true) {
+      CoreExpression r = strip(right), smaller = predecessor(r);
+      if (smaller == null) break;
+      if (strict) {
+        strict = false;
+        right = smaller;
+        continue;
+      }
+      CoreExpression l = predecessor(strip(left));
+      if (l == null || r instanceof CoreIntegerExpression && strip(left) instanceof CoreIntegerExpression) break;
+      left = l;
+      right = smaller;
+    }
+    if (!strict && strip(left) instanceof CoreIntegerExpression n && n.getBigInteger().signum() == 0) return f.app(ref("leN-0"), List.of(f.arg(core(right), false)));
     Lin l = linear(left);
     return solve(strict ? new Lin.Succ(l) : l, linear(right));
+  }
+
+  /** `n` for `suc n` or a small literal `n + 1`. */
+  private CoreExpression predecessor(CoreExpression e) {
+    if (e instanceof CoreConCallExpression con && con.getDefinition() == prelude.getSuc()) return con.getDefCallArguments().getFirst();
+    if (!(e instanceof CoreIntegerExpression n) || n.getBigInteger().signum() <= 0 || n.getBigInteger().bitLength() > 10) return null;
+    TypedExpression t = typed(f.number(n.getBigInteger().subtract(BigInteger.ONE)), null);
+    return t == null ? null : t.getExpression();
   }
 
   // Integers that are not negative
@@ -442,13 +589,21 @@ final class Prover {
           Pos a = pos(left), b = a == null ? null : pos(right);
           if (b != null) addEquation(a.nat, b.nat, app("pos-eq", a, b, proof));
         }
-        case OTHER -> {}
+        case OTHER -> {
+          CoreExpression l = strip(left), r = strip(right);
+          boolean lj = "Maybe.just".equals(name(l)), rj = "Maybe.just".equals(name(r)), ln = "Maybe.nothing".equals(name(l)), rn = "Maybe.nothing".equals(name(r));
+          if (ln && rj) absurdity = app("nothing-just", proof);
+          else if (lj && rn) absurdity = app("just-nothing", proof);
+          else if (lj && rj) add(app("just-just", proof));
+        }
       }
     } else if (type instanceof CoreSigmaExpression sigma) {
+      known.add(new Known(type, proof));
       int i = 0;
       for (CoreParameter p = sigma.getParameters(); p.hasNext(); p = p.getNext()) add(f.proj(proof, i++));
     } else if (type instanceof CorePiExpression) {
       quantified.add(new Known(type, proof));
+      if (meta.auto) addLemma(proof, new ArrayList<>(), type, false);
       known.add(new Known(type, proof));
     } else if (type instanceof CoreDataCallExpression data) {
       String n = name(type);
@@ -484,7 +639,10 @@ final class Prover {
     }
     tests.add(new Test(b, value, proof));
     String n = name(b);
-    if (n == null) return;
+    if (n == null) {
+      if (b instanceof CoreFunCallExpression) waiting.add(new Test(b, value, proof));
+      return;
+    }
     List<CoreExpression> args = explicitArguments((CoreDefCallExpression) b);
     switch (n) {
       case "not" -> {
@@ -512,21 +670,48 @@ final class Prover {
           }
         } else add(app2("eqN-cases", x, y, proof));
       }
-      default -> { if (Names.TESTS.containsKey(n) || n.equals("<=Z")) waiting.add(new Test(b, value, proof)); }
+      default -> { if (Names.TESTS.containsKey(n) || n.equals("<=Z") || n.equals("nth")) waiting.add(new Test(b, value, proof)); }
     }
   }
 
   /** `e = e'` by a test rule whose side conditions hold. */
   private TypedExpression rewriteTest(CoreExpression e) {
     String n = name(e);
+    if (n == null) return rewriteArgument(e);
     if ("<=Z".equals(n)) {
       List<CoreExpression> args = explicitArguments((CoreDefCallExpression) e);
       Pos a = pos(args.get(0)), b = a == null ? null : pos(args.get(1));
-      return b == null ? null : typed(app("leZ-test", a, b), null);
+      if (b != null) return typed(app("leZ-test", a, b), null);
+      CoreExpression x = strip(args.get(0)), y = strip(args.get(1));
+      return !"toZ".equals(name(x)) || !"toZ".equals(name(y)) ? null
+        : typed(app("leZ-rank", core(explicitArguments((CoreDefCallExpression) x).getFirst()), core(explicitArguments((CoreDefCallExpression) y).getFirst())), null);
     }
+    if ("nth".equals(n)) return write(e);
     for (String rule : Names.TESTS.getOrDefault(n, List.of())) {
       TypedExpression t = apply(rule, (CoreDefCallExpression) e);
       if (t != null) return t;
+    }
+    return rewriteArgument(e);
+  }
+
+  /** `F (iadd i 1) = F (i + 1)` for a function `F` that is not in the tables. */
+  private TypedExpression rewriteArgument(CoreExpression e) {
+    if (values.isEmpty() || name(e) != null || !(e instanceof CoreFunCallExpression call) || call.getDefinition() == prelude.getPlus() || call.getDefinition() == prelude.getMul()) return null;
+    List<? extends CoreExpression> args = call.getDefCallArguments();
+    for (int k = 0; k < args.size(); k++) {
+      CoreExpression arg = strip(args.get(k));
+      for (Map.Entry<Integer, Known> v : values.entrySet()) {
+        if (!same(atoms.get(v.getKey()), arg)) continue;
+        ArendRef z = f.local("z");
+        List<ConcreteArgument> list = new ArrayList<>();
+        CoreParameter p = call.getDefinition().getParameters();
+        for (int i = 0; i < args.size(); i++) {
+          list.add(f.arg(i == k ? f.ref(z) : core(args.get(i)), p.isExplicit()));
+          p = p.getNext();
+        }
+        TypedExpression t = typed(app("pmap", f.lam(List.of(f.param(true, List.of(z), f.ref(prelude.getNatRef()))), f.app(f.ref(call.getDefinition().getRef()), list)), v.getValue().proof), null);
+        if (t != null) return t;
+      }
     }
     return null;
   }
@@ -550,6 +735,29 @@ final class Prover {
     return t;
   }
 
+  /** What `alen` or `nth` of an array after a write is. */
+  private TypedExpression write(CoreExpression e) {
+    String n = name(e);
+    if (!"nth".equals(n) && !"alen".equals(n)) return null;
+    List<CoreExpression> args = explicitArguments((CoreDefCallExpression) e);
+    CoreExpression array = strip(args.getFirst());
+    if (!"aset".equals(name(array))) return null;
+    List<CoreExpression> w = explicitArguments((CoreDefCallExpression) array);
+    ConcreteExpression xs = core(w.get(0)), i = core(w.get(1)), v = core(w.get(2));
+    if (n.equals("alen")) return typed(app("alen-write", xs, i, v), null);
+    CoreExpression j = args.get(1);
+    ConcreteExpression p = proveLe(j, w.get(1), true);
+    if (p != null) return typed(app("nth-write-before", xs, i, v, core(j), p), null);
+    p = proveLe(w.get(1), j, true);
+    if (p != null) return typed(app("nth-write-after", xs, i, v, core(j), p), null);
+    p = proveLe(w.get(1), j, false);
+    ConcreteExpression q = p == null ? null : proveLe(j, w.get(1), false);
+    if (q != null) return typed(app("nth-write-same", xs, i, v, core(j), p, q), null);
+    TypedExpression test = typed(app("eqN", i, core(j)), null);
+    if (test != null && premises.stream().noneMatch(b -> same(b, test.getExpression()))) premises.add(test.getExpression());
+    return null;
+  }
+
   /** `k` for a literal `-k` in `a + (-k)`, or null. */
   private BigInteger negated(CoreDefCallExpression call) {
     BigInteger b = linear(explicitArguments(call).get(1)).literal();
@@ -558,19 +766,39 @@ final class Prover {
 
   private boolean applyRules() {
     boolean changed = false;
-    for (int i = 0; i < atoms.size() && absurdity == null; i++) {
+    for (int i = 0; i < atoms.size() && i < 150 && absurdity == null; i++) {
       CoreExpression e = atoms.get(i);
       String n = name(e);
       if (n == null) continue;
+      if (!applied.contains("write" + i)) {
+        TypedExpression t = write(e);
+        if (t != null) {
+          applied.add("write" + i);
+          add(t);
+          changed = true;
+        }
+      }
       for (String rule : Names.VALUES.getOrDefault(n, List.of())) {
         if (applied.contains(rule + i)) continue;
+        if (rule.equals("div-mod")) {
+          BigInteger m = linear(explicitArguments((CoreDefCallExpression) e).get(1)).literal();
+          if (m != null && m.bitLength() > 20) continue;
+        }
         if (n.equals("iadd") && rule.equals("iadd-minus") != (negated((CoreDefCallExpression) e) != null)) continue;
         TypedExpression t = apply(rule, (CoreDefCallExpression) e);
         if (t == null) continue;
         applied.add(rule + i);
         add(t);
+        if (rule.equals("iadd-value") && head(t.getType()) instanceof CorePathTypeExpression path) values.put(i, new Known(path.getRightArgument(), f.core(t)));
         changed = true;
       }
+    }
+    for (int i = 0; i < atoms.size() && absurdity == null; i++) {
+      TypedExpression t = applied.contains("arg" + i) ? null : rewriteArgument(atoms.get(i));
+      if (t == null) continue;
+      applied.add("arg" + i);
+      add(t);
+      changed = true;
     }
     for (Iterator<Test> it = new ArrayList<>(waiting).iterator(); it.hasNext() && absurdity == null; ) {
       Test w = it.next();
@@ -728,7 +956,8 @@ final class Prover {
   /** Notes the indices that [e] reads arrays at: quantified hypotheses are used at these. */
   private void noteIndices(CoreExpression e) {
     e.processSubexpression(s -> {
-      if ("nth".equals(name(s))) noteIndex(explicitArguments((CoreDefCallExpression) s).get(1));
+      if (s instanceof CoreAppExpression app && isNumber(app.getArgument().computeType())) noteIndex(app.getArgument());
+      if ("nth".equals(name(s)) || "aset".equals(name(s))) noteIndex(explicitArguments((CoreDefCallExpression) s).get(1));
       return CoreExpression.FindAction.CONTINUE;
     });
   }
@@ -736,7 +965,7 @@ final class Prover {
   private void noteIndex(CoreExpression i) {
     CoreExpression index = strip(i);
     // An index under a binder is none here.
-    Set<CoreBinding> context = new HashSet<>(tc.getFreeBindingsList());
+    Set<CoreBinding> context = new HashSet<>(context());
     for (CoreBinding b : index.findFreeBindings()) if (!context.contains(b)) return;
     for (CoreExpression other : indices) if (same(other, index)) return;
     indices.add(index);
@@ -797,6 +1026,244 @@ final class Prover {
     }
   }
 
+  // Lemmas
+
+  /** `\Pi (params) -> conclusion`, proved by [proof]. Of [params], [premises] are to be proved, and the others to be found. */
+  private record Lemma(ConcreteExpression proof, List<CoreParameter> params, Set<CoreBinding> variables, CoreExpression conclusion, CoreExpression stated, boolean recursive) {}
+
+  private void addLemma(ArendRef ref) {
+    if (!(tc.getCoreDefinition(ref) instanceof CoreFunctionDefinition def)) return;
+    List<CoreParameter> params = new ArrayList<>();
+    for (CoreParameter p = def.getParameters(); p.hasNext(); p = p.getNext()) params.add(p);
+    addLemma(f.ref(ref), params, def.getResultType(), def.getActualBody() == null);
+  }
+
+  /** @param recursive whether this is the function that is being defined: then it does not prove the goal itself */
+  private void addLemma(ConcreteExpression proof, List<CoreParameter> params, CoreExpression type, boolean recursive) {
+    CoreExpression stated = type;
+    type = head(type);
+    while (type instanceof CorePiExpression pi) {
+      for (CoreParameter p = pi.getParameters(); p.hasNext(); p = p.getNext()) params.add(p);
+      stated = pi.getCodomain();
+      type = head(stated);
+    }
+    Set<CoreBinding> variables = new HashSet<>();
+    for (int i = 0; i < params.size(); i++) {
+      CoreBinding b = params.get(i).getBinding();
+      boolean used = type.findFreeBinding(b);
+      for (int j = i + 1; j < params.size(); j++) used |= params.get(j).getType().findFreeBinding(b);
+      if (used || !isPremise(params.get(i).getType())) variables.add(b);
+    }
+    // For numbers alone there is [instantiate], which knows where to use a hypothesis.
+    boolean given = !(proof instanceof ConcreteReferenceExpression ref && tc.getFreeBinding(ref.getReferent()) == null && tc.getCoreDefinition(ref.getReferent()) != null);
+    if (given && params.stream().filter(p -> variables.contains(p.getBinding())).allMatch(p -> isNumber(p.getType()))) return;
+    lemmas.add(new Lemma(proof, params, variables, type, stated, recursive));
+  }
+
+  private boolean isPremise(CoreExpression type) {
+    CoreExpression h = head(type);
+    if (h instanceof CorePiExpression pi) return isPremise(pi.getCodomain());
+    return isFact(h) || h instanceof CoreDataCallExpression data && data.getDefinition() != prelude.getNat() && data.getDefinition() != prelude.getFin()
+      && data.getDefinition() != prelude.getInt() && !"Bool".equals(names.get(data.getDefinition().getRef()));
+  }
+
+  /** The calls of functions in [e] that a lemma about them can be recognised by. */
+  private void calls(CoreExpression e, List<CoreExpression> result) {
+    e = strip(e);
+    if (e instanceof CorePathTypeExpression path) {
+      calls(path.getLeftArgument(), result);
+      calls(path.getRightArgument(), result);
+    } else if (e instanceof CoreSigmaExpression sigma) {
+      Set<CoreBinding> bound = new HashSet<>();
+      for (CoreParameter p = sigma.getParameters(); p.hasNext(); p = p.getNext()) {
+        if (p.getType().findFreeBindings(bound) == null) calls(p.getType(), result);
+        bound.add(p.getBinding());
+      }
+    } else if (e instanceof CorePiExpression pi) {
+      // Only what does not mention the parameters: a bound variable is not in the context.
+      Set<CoreBinding> bound = new HashSet<>();
+      for (CoreParameter p = pi.getParameters(); p.hasNext(); p = p.getNext()) {
+        if (p.getType().findFreeBindings(bound) == null) calls(p.getType(), result);
+        bound.add(p.getBinding());
+      }
+      if (pi.getCodomain().findFreeBindings(bound) == null) calls(pi.getCodomain(), result);
+    } else if (e instanceof CoreAppExpression app) {
+      calls(app.getFunction(), result);
+      calls(app.getArgument(), result);
+    } else if (e instanceof CoreDefCallExpression call && !(e instanceof CoreClassCallExpression)) {
+      CoreDefinition def = call.getDefinition();
+      if (e instanceof CoreFunCallExpression && !STRUCTURE.contains(Objects.requireNonNullElse(names.get(def.getRef()), "")) && def != prelude.getPlus() && def != prelude.getMul()
+        && !call.getDefCallArguments().isEmpty()) result.add(e);
+      for (CoreExpression arg : call.getDefCallArguments()) calls(arg, result);
+    }
+  }
+
+  /** Uses the lemmas for the terms that occur: a call in the conclusion has to match one, and premises to match what is known. */
+  private boolean applyLemmas(CoreExpression goal) {
+    if (DEBUG) System.err.println("lemmas " + lemmas.size());
+    if (lemmas.isEmpty() || absurdity != null) return false;
+    List<CoreExpression> all = new ArrayList<>(), terms = new ArrayList<>();
+    calls(goal, all);
+    for (CoreExpression w : wanted) calls(head(w), all);
+    newlyWanted = false;
+    for (CoreExpression a : atoms) calls(a, all);
+    for (Test t : tests) calls(t.expr, all);
+    for (Known h : known) calls(h.type, all);
+    Set<CoreBinding> context = new HashSet<>(context());
+    for (CoreExpression e : all) {
+      if (terms.size() < 80 && context.containsAll(e.findFreeBindings()) && terms.stream().noneMatch(t -> same(t, e))) terms.add(e);
+    }
+    boolean changed = false;
+    if (DEBUG) System.err.println("terms " + terms);
+    for (Lemma lemma : new ArrayList<>(lemmas)) {
+      if (DEBUG) System.err.println("lemma " + lemma);
+      // The function that is being defined must be used at a part of its argument: what evaluates is evaluated first.
+      asStated = !lemma.recursive;
+      List<CoreExpression> triggers = new ArrayList<>();
+      calls(lemma.conclusion, triggers);
+      triggers.removeIf(t -> t.findFreeBindings(lemma.variables) == null);
+      int most = triggers.stream().mapToInt(t -> count(t, lemma)).max().orElse(0);
+      triggers.removeIf(t -> count(t, lemma) < most);
+      // From the goal as it is stated: unfolded, `Post x r` may not show what it is about.
+      Map<CoreBinding, CoreExpression> fromGoal = new HashMap<>();
+      if (!lemma.recursive && unify(lemma.stated, goal, lemma.variables, fromGoal)) changed |= complete(lemma, fromGoal);
+      // From what is known, by the premises; and from what occurs, by the conclusion.
+      changed |= complete(lemma, new HashMap<>());
+      for (CoreExpression term : terms) {
+        for (CoreExpression trigger : triggers) {
+          Map<CoreBinding, CoreExpression> values = new HashMap<>();
+          if (unify(trigger, term, lemma.variables, values)) changed |= complete(lemma, values);
+          if (absurdity != null) return true;
+        }
+      }
+    }
+    return changed || newlyWanted;
+  }
+
+  private static int count(CoreExpression e, Lemma lemma) {
+    int n = 0;
+    for (CoreBinding b : e.findFreeBindings()) if (lemma.variables.contains(b)) n++;
+    return n;
+  }
+
+  /** Finds the variables that are not in [values] by matching premises with what is known, and applies the lemma. */
+  private boolean complete(Lemma lemma, Map<CoreBinding, CoreExpression> values) {
+    if (++attempts > 2000) return false;
+    CoreBinding missing = null;
+    for (CoreParameter p : lemma.params) if (lemma.variables.contains(p.getBinding()) && !values.containsKey(p.getBinding())) { missing = p.getBinding(); break; }
+    if (missing == null) return apply(lemma, values);
+    for (CoreParameter p : lemma.params) {
+      if (lemma.variables.contains(p.getBinding()) || !p.getType().findFreeBinding(missing)) continue;
+      CoreExpression premise = head(p.getType());
+      boolean changed = false;
+      if (premise instanceof CorePathTypeExpression path && bool(strip(path.getRightArgument())) instanceof Boolean value) {
+        for (Test t : new ArrayList<>(tests)) {
+          if (t.value != value) continue;
+          Map<CoreBinding, CoreExpression> next = new HashMap<>(values);
+          if (unify(path.getLeftArgument(), t.expr, lemma.variables, next) && next.containsKey(missing)) changed |= complete(lemma, next);
+        }
+      }
+      for (Known h : new ArrayList<>(known)) {
+        if (h.type.getClass() != premise.getClass()) continue;
+        Map<CoreBinding, CoreExpression> next = new HashMap<>(values);
+        boolean fits = premise instanceof CorePathTypeExpression q && h.type instanceof CorePathTypeExpression k
+          ? unify(q.getLeftArgument(), k.getLeftArgument(), lemma.variables, next) && unify(q.getRightArgument(), k.getRightArgument(), lemma.variables, next)
+          : unify(premise, h.type, lemma.variables, next);
+        if (fits && next.containsKey(missing)) changed |= complete(lemma, next);
+      }
+      if (changed) return true;
+    }
+    return false;
+  }
+
+  private boolean apply(Lemma lemma, Map<CoreBinding, CoreExpression> values) {
+    StringBuilder key = new StringBuilder("lemma" + lemmas.indexOf(lemma));
+    for (CoreParameter p : lemma.params) if (lemma.variables.contains(p.getBinding())) key.append(',').append(strip(values.get(p.getBinding())));
+    if (applied.contains(key.toString())) return false;
+    CoreExpression conclusion = substitute(lemma.conclusion, values);
+    if (conclusion == null || isKnown(conclusion)) {
+      applied.add(key.toString());
+      return false;
+    }
+    if (DEBUG) System.err.println("try " + key);
+    List<ConcreteArgument> args = new ArrayList<>();
+    for (CoreParameter p : lemma.params) {
+      if (lemma.variables.contains(p.getBinding())) {
+        args.add(f.arg(core(values.get(p.getBinding())), p.isExplicit()));
+        continue;
+      }
+      CoreExpression type = substitute(p.getType(), values);
+      ConcreteExpression side = type == null ? null : prove(type);
+      if (side == null && type != null && head(type) instanceof CorePiExpression && meta.splits > 0) {
+        KtAutoMeta next = next(1, meta.done);
+        next.lemmas = List.of();
+        TypedExpression t = typed(f.meta("kt-auto", next), type);
+        side = t == null ? null : f.core(t);
+        // What it takes to find that out again is too much.
+        if (side == null) applied.add(key.toString());
+      }
+      if (side == null) {
+        // Another lemma may give it.
+        if (type != null && wanted.size() < 12 && wanted.stream().noneMatch(w -> sameType(w, type))) {
+          wanted.add(type);
+          newlyWanted = true;
+        }
+        return false;
+      }
+      args.add(f.arg(side, p.isExplicit()));
+    }
+    TypedExpression t = typed(f.app(lemma.proof, args), null);
+    applied.add(key.toString());
+    if (t == null) return false;
+    add(t);
+    return true;
+  }
+
+  private boolean isKnown(CoreExpression type) {
+    type = head(type);
+    for (Known h : known) if (h.type.getClass() == type.getClass() && sameType(h.type, type)) return true;
+    return type instanceof CorePathTypeExpression path && kind(path) == Kind.BOOL && bool(strip(path.getRightArgument())) instanceof Boolean v
+      && tests.stream().anyMatch(t -> t.value == v && same(t.expr, path.getLeftArgument()));
+  }
+
+  /** Whether [pattern] is [e] for some values of the [variables]. Those found are added to [values]. */
+  private boolean unify(CoreExpression pattern, CoreExpression e, Set<CoreBinding> variables, Map<CoreBinding, CoreExpression> values) {
+    pattern = pattern.getUnderlyingExpression();
+    if (pattern instanceof CoreReferenceExpression ref && variables.contains(ref.getBinding())) {
+      // A value has to make sense outside of the binders that have been passed.
+      if (binders > 0 && !context().containsAll(e.findFreeBindings())) return false;
+      CoreExpression known = values.putIfAbsent(ref.getBinding(), e);
+      return known == null || same(known, e);
+    }
+    if (pattern.findFreeBindings(variables) == null) return same(pattern, e);
+    if (asStated && pattern instanceof CoreDefCallExpression a && e.getUnderlyingExpression() instanceof CoreDefCallExpression b && a.getDefinition() == b.getDefinition()) {
+      Map<CoreBinding, CoreExpression> next = new HashMap<>(values);
+      if (unify(a.getDefCallArguments(), b.getDefCallArguments(), variables, next)) {
+        values.putAll(next);
+        return true;
+      }
+    }
+    CoreExpression p = binders > 0 ? pattern : contract(strip(pattern)), x = binders > 0 ? e.getUnderlyingExpression() : contract(strip(e));
+    if (p instanceof CoreReferenceExpression ref && variables.contains(ref.getBinding())) return unify(p, x, variables, values);
+    if (p instanceof CoreAppExpression a && x instanceof CoreAppExpression b) return unify(a.getFunction(), b.getFunction(), variables, values) && unify(a.getArgument(), b.getArgument(), variables, values);
+    if (p instanceof CoreProjExpression a && x instanceof CoreProjExpression b) return a.getField() == b.getField() && unify(a.getExpression(), b.getExpression(), variables, values);
+    if (p instanceof CoreLamExpression a && x instanceof CoreLamExpression b && sameParameters(a.getParameters(), b.getParameters(), false)) {
+      binders++;
+      try {
+        return unify(a.getBody(), b.getBody(), variables, values);
+      } finally {
+        binders--;
+      }
+    }
+    if (p instanceof CorePathTypeExpression a && x instanceof CorePathTypeExpression b) return unify(List.of(a.getLeftArgument(), a.getRightArgument()), List.of(b.getLeftArgument(), b.getRightArgument()), variables, values);
+    return p instanceof CoreDefCallExpression a && x instanceof CoreDefCallExpression b && a.getDefinition() == b.getDefinition() && unify(a.getDefCallArguments(), b.getDefCallArguments(), variables, values);
+  }
+
+  private boolean unify(List<? extends CoreExpression> patterns, List<? extends CoreExpression> es, Set<CoreBinding> variables, Map<CoreBinding, CoreExpression> values) {
+    for (int i = 0; i < patterns.size(); i++) if (!unify(patterns.get(i), es.get(i), variables, values)) return false;
+    return patterns.size() == es.size();
+  }
+
   private static boolean isFact(CoreExpression type) {
     return type instanceof CorePathTypeExpression || type instanceof CoreSigmaExpression;
   }
@@ -844,6 +1311,12 @@ final class Prover {
       List<ConcreteExpression> fields = proveFields(sigma.getParameters(), Map.of(), 0);
       return fields == null ? null : f.tuple(fields);
     }
+    if (meta.auto && type instanceof CoreDefCallExpression goal && !"Or".equals(name(type)) && !"Empty".equals(name(type))) {
+      for (Known h : new ArrayList<>(known)) {
+        ConcreteExpression p = h.type instanceof CoreDefCallExpression call && call.getDefinition() == goal.getDefinition() ? adapt(call, goal, h.proof) : null;
+        if (p != null) return p;
+      }
+    }
     if ("Or".equals(name(type))) {
       List<? extends CoreExpression> args = ((CoreDefCallExpression) type).getDefCallArguments();
       ConcreteExpression p = prove(args.get(0));
@@ -854,9 +1327,41 @@ final class Prover {
     return null;
   }
 
+  /** A proof of `P b` from [proof] of `P a`, where the arguments differ in numbers that are provably equal. */
+  private ConcreteExpression adapt(CoreDefCallExpression from, CoreDefCallExpression to, ConcreteExpression proof) {
+    List<? extends CoreExpression> a = from.getDefCallArguments(), b = to.getDefCallArguments();
+    List<Integer> differ = new ArrayList<>();
+    for (int i = 0; i < a.size(); i++) {
+      if (same(a.get(i), b.get(i))) continue;
+      if (!isNumber(a.get(i).computeType()) || !isNumber(b.get(i).computeType())) return null;
+      differ.add(i);
+    }
+    for (int k : differ) {
+      ConcreteExpression e = proveEquation(a.get(k), b.get(k), false);
+      if (e == null) return null;
+      ArendRef z = f.local("z");
+      List<ConcreteArgument> args = new ArrayList<>();
+      CoreParameter p = from.getDefinition().getParameters();
+      for (int i = 0; i < a.size(); i++) {
+        args.add(f.arg(i == k ? f.ref(z) : core(i < k ? b.get(i) : a.get(i)), p.isExplicit()));
+        p = p.getNext();
+      }
+      TypedExpression t = typed(app("transport", f.lam(List.of(f.param(true, List.of(z), f.ref(prelude.getNatRef()))), f.app(f.ref(from.getDefinition().getRef()), args)), e, proof), null);
+      if (t == null) return null;
+      proof = f.core(t);
+    }
+    return proof;
+  }
+
   private ConcreteExpression proveEquation(CoreExpression left, CoreExpression right, boolean fin) {
     ConcreteExpression le = proveLe(left, right, false), ge = le == null ? null : proveLe(right, left, false);
     return ge == null ? null : fin ? app("le-fin", le, ge) : app2("leN-antisym", left, right, le, ge);
+  }
+
+  /** Makes the numbers that [e] is applied to known, so that rules apply to them. */
+  private void linearArguments(CoreExpression e) {
+    if (!(e instanceof CoreFunCallExpression call)) return;
+    for (CoreExpression arg : call.getDefCallArguments()) if ("iadd".equals(name(strip(arg)))) linear(arg);
   }
 
   private ConcreteExpression proveTest(CoreExpression e, boolean value) {
@@ -865,7 +1370,13 @@ final class Prover {
     if (literal != null) return literal == value ? f.ref(prelude.getIdpRef()) : null;
     for (Test t : tests) if (t.value == value && same(t.expr, b)) return t.proof;
     String n = name(b);
-    if (n == null) return null;
+    if (n == null) {
+      linearArguments(b);
+      TypedExpression t = rewriteArgument(b);
+      if (t == null || !(head(t.getType()) instanceof CorePathTypeExpression path)) return null;
+      ConcreteExpression p = proveTest(path.getRightArgument(), value);
+      return p == null ? null : app("bool-of", f.core(t), p);
+    }
     List<CoreExpression> args = explicitArguments((CoreDefCallExpression) b);
     CoreExpression x = args.isEmpty() ? null : args.get(0), y = args.size() < 2 ? null : args.get(1);
     switch (n) {
@@ -913,6 +1424,19 @@ final class Prover {
 
   TypedExpression run(CoreExpression goal) {
     if (DEBUG) System.err.println("work " + meta.work[0]);
+    // Every case costs something, whether there is arithmetic in it or not.
+    meta.work[0] += 10;
+    if (meta.work[0] > KtAutoMeta.LIMIT) {
+      fail(goal);
+      return null;
+    }
+    List<ArendRef> named = hints.stream().map(h -> h instanceof ConcreteReferenceExpression ref ? ref.getReferent() : null)
+      .filter(ref -> ref != null && tc.getFreeBinding(ref) == null && tc.getCoreDefinition(ref) instanceof CoreFunctionDefinition def && def.getParameters().hasNext()).toList();
+    if (!named.isEmpty()) {
+      meta.lemmas = new ArrayList<>(meta.lemmas);
+      meta.lemmas.addAll(named);
+      hints = hints.stream().filter(h -> !(h instanceof ConcreteReferenceExpression ref && named.contains(ref.getReferent()))).toList();
+    }
     if (!hints.isEmpty()) {
       // `(\lam h_1 ... h_n => tactic) hint_1 ... hint_n`: as variables, the proofs that hints are cannot be evaluated.
       List<org.arend.ext.concrete.ConcreteParameter> params = new ArrayList<>();
@@ -936,7 +1460,22 @@ final class Prover {
       return tc.typecheck(f.lam(params, inner(meta.splits, meta.done)), type);
     }
 
-    for (CoreBinding b : tc.getFreeBindingsList()) add(f.ref(b));
+    if (type instanceof CoreClassCallExpression record && meta.auto) {
+      // A record of goals: each field is one.
+      List<ConcreteClassElement> fields = new ArrayList<>();
+      for (CoreClassField field : record.getDefinition().getNotImplementedFields()) {
+        if (!record.isImplemented(field)) fields.add(f.implementation(field.getRef(), fresh()));
+      }
+      return tc.typecheck(f.newExpr(f.classExt(core(record), fields)), goal);
+    }
+
+    for (CoreBinding b : context()) add(f.ref(b));
+    meta.lemmas.forEach(this::addLemma);
+    if (meta.auto && absurdity == null) {
+      ConcreteExpression e = substitute(goal);
+      if (e == null) e = eliminateNothing();
+      if (e != null) return tc.typecheck(e, goal);
+    }
     ofGoal = new HashSet<>(type.findFreeBindings());
     noteIndices(type);
     seed(type);
@@ -947,6 +1486,7 @@ final class Prover {
       // Quantified hypotheses first: they have the bounds that the rules need.
       boolean changed = meta.auto && instantiate();
       changed |= applyRules();
+      if (!changed && meta.auto) changed = applyLemmas(goal);
       if (!changed) {
         searchWitnesses = meta.auto;
         int before = atoms.size();
@@ -958,6 +1498,8 @@ final class Prover {
     if (proof != null) return tc.typecheck(proof, goal);
 
     if (meta.auto) {
+      ConcreteExpression e = eliminate(type, true);
+      if (e != null) return tc.typecheck(e, goal);
       if (type instanceof CorePathTypeExpression path && kind(path) == Kind.BOOL && bool(strip(path.getRightArgument())) == null && bool(strip(path.getLeftArgument())) == null) {
         ConcreteExpression inner = inner(meta.splits, meta.done);
         return tc.typecheck(app2("bool-ext", path.getLeftArgument(), path.getRightArgument(),
@@ -980,14 +1522,136 @@ final class Prover {
         }
       }
     }
+    if (meta.auto && meta.splits > 0) {
+      ConcreteExpression e = eliminate(type, false);
+      if (e != null) return tc.typecheck(e, goal);
+    }
     fail(type);
     return null;
   }
 
-  private ConcreteExpression inner(int splits, List<CoreExpression> done) {
+  // Data
+
+  /** Uses a hypothesis `x = t` for a variable `x`, which is then replaced by `t` everywhere. */
+  private ConcreteExpression substitute(CoreExpression goal) {
+    List<CoreBinding> context = context();
+    for (Known h : known) {
+      if (!(h.type instanceof CorePathTypeExpression path) || path.isDirected()) continue;
+      Kind kind = kind(path);
+      if (kind == Kind.BOOL || kind == Kind.FIN || kind == Kind.INT) continue;
+      for (int side = 0; side < 2; side++) {
+        CoreExpression x = side == 0 ? path.getLeftArgument() : path.getRightArgument(), t = side == 0 ? path.getRightArgument() : path.getLeftArgument();
+        if (!(x.getUnderlyingExpression() instanceof CoreReferenceExpression ref)) continue;
+        CoreBinding b = ref.getBinding();
+        if (b instanceof CoreEvaluatingBinding || !context.contains(b) || t.findFreeBinding(b)) continue;
+        if (kind == Kind.NAT && !(b.getType().normalize(NormalizationMode.WHNF).getUnderlyingExpression() instanceof CoreDataCallExpression d && d.getDefinition() == prelude.getNat())) continue;
+        // What mentions `x` moves along with it, so `t` must not depend on that. A tuple among it is taken apart first.
+        CoreBinding blocking = null;
+        for (CoreBinding m : dependents(b, context)) if (m != b && t.findFreeBinding(m)) blocking = m;
+        if (blocking != null) {
+          if (head(blocking.getType()) instanceof CoreSigmaExpression) return f.meta("kt-auto", new Elimination(this, blocking, null, next(meta.splits, meta.done)));
+          continue;
+        }
+        // The equation becomes a variable `e`, and then `\case \elim x, ..., \elim e \with { | x, ..., idp => ... }`.
+        ArendRef e = f.local("e");
+        ConcreteExpression body = f.meta("kt-auto", new Elimination(this, b, e, next(meta.splits, meta.done)));
+        return f.app(f.lam(List.of(f.param(true, List.of(e), core(h.type))), f.typed(body, core(goal))), true, h.proof);
+      }
+    }
+    return null;
+  }
+
+  /** [variable] and all of [context] whose types mention it, directly or not. */
+  static List<CoreBinding> dependents(CoreBinding variable, List<CoreBinding> context) {
+    Set<CoreBinding> moved = new HashSet<>(Set.of(variable));
+    List<CoreBinding> result = new ArrayList<>(List.of(variable));
+    for (CoreBinding b : context) {
+      if (b == variable || b instanceof CoreEvaluatingBinding || b.getType() == null || b.getType().findFreeBindings(moved) == null) continue;
+      moved.add(b);
+      result.add(b);
+    }
+    return result;
+  }
+
+  /** The number of fields if [b] is a tuple, else 0. */
+  static int fields(CoreBinding b) {
+    int n = 0;
+    if (head(b.getType()) instanceof CoreSigmaExpression sigma) for (CoreParameter p = sigma.getParameters(); p.hasNext(); p = p.getNext()) n++;
+    return n;
+  }
+
+  /** Splits a variable of a data type on whose constructor something waits. If [single], only one with a single constructor. */
+  private ConcreteExpression eliminate(CoreExpression goal, boolean single) {
+    List<CoreExpression> where = new ArrayList<>(List.of(goal));
+    for (Test t : tests) where.add(t.expr);
+    for (Known h : known) where.add(h.type);
+    where.addAll(atoms);
+    List<CoreBinding> context = context();
+    Set<CoreBinding> fresh = new HashSet<>();
+    for (ArendRef r : meta.fresh) {
+      CoreBinding b = tc.getFreeBinding(r);
+      if (b != null) fresh.add(b);
+    }
+    CoreBinding[] found = new CoreBinding[1];
+    for (CoreExpression e : where) {
+      e.processSubexpression(s -> {
+        if (found[0] != null) return CoreExpression.FindAction.STOP;
+        if (!(s instanceof CoreFunCallExpression call) || !(call.getDefinition() instanceof CoreFunctionDefinition fun) || fun.getBody() instanceof CoreExpression) return CoreExpression.FindAction.CONTINUE;
+        String n = names.get(fun.getRef());
+        if (n != null && !EVALUATED.contains(n)) return CoreExpression.FindAction.CONTINUE;
+        CoreExpression stuck = s.getStuckExpression();
+        if (stuck == null || !(stuck.getUnderlyingExpression() instanceof CoreReferenceExpression ref)) return CoreExpression.FindAction.CONTINUE;
+        CoreBinding b = ref.getBinding();
+        if (b instanceof CoreEvaluatingBinding || !context.contains(b)) return CoreExpression.FindAction.CONTINUE;
+        int constructors = constructors(b).size();
+        if (single ? constructors == 1 : constructors > 1 && constructors <= 4 && !fresh.contains(b)) found[0] = b;
+        return CoreExpression.FindAction.CONTINUE;
+      });
+      if (found[0] != null) return f.meta("kt-auto", new Elimination(this, found[0], null, next(single ? meta.splits : meta.splits - 1, meta.done)));
+    }
+    return null;
+  }
+
+  /** Splits `x` for a hypothesis `isNothing x = b`, which leaves one case. */
+  private ConcreteExpression eliminateNothing() {
+    List<CoreBinding> context = context();
+    for (Test t : tests) {
+      if (!"isNothing".equals(name(t.expr))) continue;
+      if (strip(explicitArguments((CoreDefCallExpression) t.expr).getFirst()) instanceof CoreReferenceExpression ref && context.contains(ref.getBinding()) && !(ref.getBinding() instanceof CoreEvaluatingBinding)) {
+        return f.meta("kt-auto", new Elimination(this, ref.getBinding(), null, next(meta.splits, meta.done)));
+      }
+    }
+    return null;
+  }
+
+  /** The constructors of the type of [b], if it is a data type that is worth splitting. */
+  List<CoreExpression.ConstructorWithDataArguments> constructors(CoreBinding b) {
+    if (!(b.getType().normalize(NormalizationMode.WHNF).getUnderlyingExpression() instanceof CoreDataCallExpression data)) return List.of();
+    CoreDefinition def = data.getDefinition();
+    String n = names.get(def.getRef());
+    if (def == prelude.getNat() || def == prelude.getFin() || def == prelude.getInt() || def == prelude.getPath() || "Or".equals(n) || "Empty".equals(n) || "Arr".equals(n)) return List.of();
+    List<CoreExpression.ConstructorWithDataArguments> result = data.computeMatchedConstructorsWithDataArguments();
+    return result == null ? List.of() : result;
+  }
+
+  private KtAutoMeta next(int splits, List<CoreExpression> done) {
     KtAutoMeta next = new KtAutoMeta(meta.refs, meta.auto, splits, done);
     next.work = meta.work;
-    return f.meta(meta.auto ? "kt-auto" : "kt-linarith", next);
+    next.lemmas = meta.lemmas;
+    next.fresh = meta.fresh;
+    next.hidden = meta.hidden;
+    return next;
+  }
+
+  /** The tactic with the search effort of a new call. */
+  private ConcreteExpression fresh() {
+    KtAutoMeta next = next(meta.splits, meta.done);
+    next.work = new int[1];
+    return f.meta("kt-auto", next);
+  }
+
+  private ConcreteExpression inner(int splits, List<CoreExpression> done) {
+    return f.meta(meta.auto ? "kt-auto" : "kt-linarith", next(splits, done));
   }
 
   /** Makes the numbers in the goal known, so that rules apply to them. */
@@ -1000,7 +1664,7 @@ final class Prover {
   }
 
   private boolean closedHere(CoreExpression e) {
-    Set<CoreBinding> context = new HashSet<>(tc.getFreeBindingsList());
+    Set<CoreBinding> context = new HashSet<>(context());
     for (CoreBinding b : e.findFreeBindings()) if (!context.contains(b)) return false;
     return true;
   }
@@ -1034,14 +1698,41 @@ final class Prover {
       ? new Cases(data.getDefCallArguments().get(0), data.getDefCallArguments().get(1), f.core(t), data) : null;
   }
 
-  /** `\Sigma (i : Nat) ...` */
+  /** A `\Sigma` whose later types mention its earlier fields: these have to be chosen. */
   private boolean isExistential(CoreExpression type) {
-    return head(type) instanceof CoreSigmaExpression sigma && sigma.getParameters().hasNext() && isNumber(sigma.getParameters().getType());
+    if (!(head(type) instanceof CoreSigmaExpression sigma)) return false;
+    for (CoreParameter p = sigma.getParameters(); p.hasNext(); p = p.getNext()) {
+      for (CoreParameter q = p.getNext(); q.hasNext(); q = q.getNext()) if (q.getType().findFreeBinding(p.getBinding())) return true;
+    }
+    return false;
   }
 
   private boolean isNumber(CoreExpression type) {
     return type.normalize(NormalizationMode.WHNF).getUnderlyingExpression() instanceof CoreDataCallExpression data
       && (data.getDefinition() == prelude.getNat() || data.getDefinition() == prelude.getFin());
+  }
+
+  /** What the field [p] of a `\Sigma` can be: what makes one of the later fields an instance of `x = x`, or of something known. */
+  private List<CoreExpression> witnesses(CoreParameter p, Map<CoreBinding, CoreExpression> values) {
+    List<CoreExpression> result = new ArrayList<>();
+    Set<CoreBinding> variable = Set.of(p.getBinding());
+    for (CoreParameter q = p.getNext(); q.hasNext() && result.isEmpty(); q = q.getNext()) {
+      if (!q.getType().findFreeBinding(p.getBinding())) continue;
+      CoreExpression type = values.isEmpty() ? q.getType() : substitute(q.getType(), values);
+      if (type.getUnderlyingExpression() instanceof CorePathTypeExpression path) {
+        for (int side = 0; side < 2; side++) {
+          CoreExpression a = side == 0 ? path.getLeftArgument() : path.getRightArgument(), b = side == 0 ? path.getRightArgument() : path.getLeftArgument();
+          if (b.findFreeBinding(p.getBinding())) continue;
+          Map<CoreBinding, CoreExpression> found = new HashMap<>();
+          if (unify(a, b, variable, found) && found.containsKey(p.getBinding())) result.add(found.get(p.getBinding()));
+        }
+      }
+      for (Known h : known) {
+        Map<CoreBinding, CoreExpression> found = new HashMap<>();
+        if (result.size() < 4 && unify(type, h.type, variable, found) && found.containsKey(p.getBinding())) result.add(found.get(p.getBinding()));
+      }
+    }
+    return result;
   }
 
   /** A `\Sigma` from the parameter [p] on, whose types mention the values in [values]. Tries the known indices as witnesses. */
@@ -1064,7 +1755,20 @@ final class Prover {
       }
       return null;
     }
-    for (CoreParameter q = p.getNext(); q.hasNext(); q = q.getNext()) if (q.getType().findFreeBinding(p.getBinding())) return null;
+    boolean chosen = false;
+    for (CoreParameter q = p.getNext(); q.hasNext(); q = q.getNext()) chosen |= q.getType().findFreeBinding(p.getBinding());
+    if (chosen) {
+      for (CoreExpression w : witnesses(p, values)) {
+        Map<CoreBinding, CoreExpression> next = new HashMap<>(values);
+        next.put(p.getBinding(), w);
+        List<ConcreteExpression> rest = proveFields(p.getNext(), next, witnesses);
+        if (rest != null) {
+          rest.addFirst(core(w));
+          return rest;
+        }
+      }
+      return null;
+    }
     ConcreteExpression field = prove(type);
     List<ConcreteExpression> rest = field == null ? null : proveFields(p.getNext(), values, witnesses);
     if (rest != null) rest.addFirst(field);
@@ -1092,6 +1796,12 @@ final class Prover {
       boolean opposite = texts.contains(sides[1] + " <= " + sides[0]);
       if (!opposite) lines.add(DocFactory.text(text));
       else if (sides[0].compareTo(sides[1]) <= 0) lines.add(DocFactory.text(sides[0] + " = " + sides[1]));
+    }
+    for (Test t : tests) {
+      if (List.of("ltN", "leN", "eqN", "and", "or", "not").contains(Objects.requireNonNullElse(name(t.expr), ""))) continue;
+      StringBuilder b = new StringBuilder();
+      t.expr.prettyPrint(b, null, config);
+      lines.add(DocFactory.text(b.toString().replaceAll("\\s+", " ").replaceAll("\\{Fin \\d+} ", "") + " = " + t.value));
     }
     tc.getErrorReporter().report(new TypecheckingError((meta.auto ? "kt-auto" : "kt-linarith") + (meta.work[0] > KtAutoMeta.LIMIT ? " gave up on the goal: too many cases" : " cannot prove the goal"), marker) {
       @Override

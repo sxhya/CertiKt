@@ -124,7 +124,7 @@ repository root:
 arend -L . -L samples samples/proofs
 ```
 
-The proofs of 005 and 030 leave their loops to the tactic [`kt-auto`](../kt-auto/README.md).
+The proofs of 005, 016, 017 and 030 leave most of their goals to the tactic [`kt-auto`](../kt-auto/README.md).
 
 In IntelliJ, make the same arend-lib version available to the Arend plugin and import
 `kotlin-shared`, `samples/kt2ard-samples` and `samples/proofs` as Arend modules.

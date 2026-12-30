@@ -2,6 +2,7 @@ package certikotlin.auto;
 
 import org.arend.ext.concrete.expr.ConcreteExpression;
 import org.arend.ext.concrete.expr.ConcreteTupleExpression;
+import org.arend.ext.core.context.CoreBinding;
 import org.arend.ext.core.expr.CoreExpression;
 import org.arend.ext.error.TypecheckingError;
 import org.arend.ext.reference.ArendRef;
@@ -14,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** `kt-linarith` and, if [auto], `kt-auto`. The tactic calls itself for the cases it splits a goal into. */
 class KtAutoMeta extends BaseMetaDefinition {
@@ -23,8 +25,17 @@ class KtAutoMeta extends BaseMetaDefinition {
   final int splits;
   /** What has been split on around here. */
   final List<CoreExpression> done;
+  /** Variables that a split of a data variable introduced: these are not split again, or trees would never end. */
+  Set<ArendRef> fresh = Set.of();
+
+  /** Variables that have been eliminated around here. Arend keeps them in the context, next to those that replace them. */
+  Set<CoreBinding> hidden = Set.of();
+
+  /** Lemmas given by name: the tactic finds their arguments. */
+  List<ArendRef> lemmas = List.of();
+
   /** How many systems of inequalities one call may solve, cases included. */
-  static final int LIMIT = Integer.getInteger("kt.auto.limit", 20000);
+  static final int LIMIT = Integer.getInteger("kt.auto.limit", 40000);
   /** How many it has solved. Shared by the calls inside. */
   int[] work;
 
@@ -68,6 +79,12 @@ class KtAutoMeta extends BaseMetaDefinition {
       meta = new KtAutoMeta(refs, auto, splits, done);
       meta.work = new int[1];
     }
-    return new Prover(typechecker, data.getMarker(), meta, given).run(type);
+    try {
+      return new Prover(typechecker, data.getMarker(), meta, given).run(type);
+    } catch (NullPointerException | IllegalArgumentException | ClassCastException | IndexOutOfBoundsException e) {
+      // A mistake in the tactic should cost one goal, not the run of Arend.
+      typechecker.getErrorReporter().report(new TypecheckingError("Internal error in kt-auto: " + e + " at " + e.getStackTrace()[0], data.getMarker()));
+      return null;
+    }
   }
 }

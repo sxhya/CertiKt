@@ -7,6 +7,7 @@
 \import Meta (cases)
 \import Paths.Meta (rewrite, rewriteI)
 \import Kt.Arith (eqN-refl \as nat-eq-refl, eqN-eq \as from-eqN)
+\import Kt.Auto
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
@@ -165,6 +166,11 @@
   : lowestCommonAncestor-pre side p q
   => (pre.1, pre.2, pre.3, pre.4, u (transport UniqueValues re pre.5), \lam x h => pre.6 x (incl h), \lam x h => pre.7 x (incl h))
 
+\func pre-sub-left {n : TreeNode} {p q : Maybe TreeNode} (pre : lowestCommonAncestor-pre (just n) p q) : lowestCommonAncestor-pre (TreeNode.left n) p q
+  => pre-sub idp pre uv-left (\lam h => subLeft idp h)
+\func pre-sub-right {n : TreeNode} {p q : Maybe TreeNode} (pre : lowestCommonAncestor-pre (just n) p q) : lowestCommonAncestor-pre (TreeNode.right n) p q
+  => pre-sub idp pre uv-right (\lam h => subRight idp h)
+
 -- Postconditions
 
 \func nothing-post {root p q : Maybe TreeNode} (re : root = nothing) : lowestCommonAncestor-post root p q nothing
@@ -312,35 +318,15 @@
 
 -- The goals
 
-\func lca-goals : lowestCommonAncestor-goals \cowith
-  | ret16 {root} {p} {q} pre c16 => nothing-post (is-nothing c16)
-  | pre20 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {r19} r19-post => absurd (p-null pre c17)
-  | ret21 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {r19} r19-post {r20} r20-post c21 c21'1 => absurd (p-null pre c17)
-  | ret22 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {r19} r19-post {r20} r20-post c21 c21'1 c22 => absurd (p-null pre c17)
-  | ret22'1 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {r19} r19-post {r20} r20-post c21 c21'1 c22 => absurd (p-null pre c17)
-  | ret22'2 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {r19} r19-post {r20} r20-post c21 c22 => absurd (p-null pre c17)
-  | ret22'3 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {r19} r19-post {r20} r20-post c21 c22 => absurd (p-null pre c17)
-  | ret17 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 => absurd (p-null pre c17)
-  | pre20'1 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 {r19} r19-post => absurd (p-null pre c17)
-  | ret21'1 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 {r19} r19-post {r20} r20-post c21 c21'1 => absurd (p-null pre c17)
-  | ret22'4 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 {r19} r19-post {r20} r20-post c21 c21'1 c22 => absurd (p-null pre c17)
-  | ret22'5 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 {r19} r19-post {r20} r20-post c21 c21'1 c22 => absurd (p-null pre c17)
-  | ret22'6 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 {r19} r19-post {r20} r20-post c21 c22 => absurd (p-null pre c17)
-  | ret22'7 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 {r19} r19-post {r20} r20-post c21 c22 => absurd (p-null pre c17)
-  | ret17'1 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 => found-p pre root!-is p!-is c17'1
-  | pre20'2 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {r19} r19-post => absurd (q-null pre c17'2)
-  | ret21'2 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {r19} r19-post {r20} r20-post c21 c21'1 => absurd (q-null pre c17'2)
-  | ret22'8 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {r19} r19-post {r20} r20-post c21 c21'1 c22 => absurd (q-null pre c17'2)
-  | ret22'9 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {r19} r19-post {r20} r20-post c21 c21'1 c22 => absurd (q-null pre c17'2)
-  | ret22'10 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {r19} r19-post {r20} r20-post c21 c22 => absurd (q-null pre c17'2)
-  | ret22'11 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {r19} r19-post {r20} r20-post c21 c22 => absurd (q-null pre c17'2)
-  | ret17'2 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 => found-q pre root!-is q!-is c17'3
-  | pre20'3 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post => pre-sub root!-is pre uv-right (\lam h => subRight root!-is h)
-  | ret21'3 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c21'1 => split-goal pre root!-is p!-is q!-is r19-post r20-post (not-true c21) (not-true c21'1)
-  | ret22'12 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c21'1 c22 => absurd (false/=true (inv (not-true c21) *> c22))
-  | ret22'13 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c21'1 c22 => keep-left pre root!-is p!-is q!-is c17'1 c17'3 r19-post (rewriteI (is-nothing (not-false c21'1)) r20-post)
-  | ret22'14 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c22 => keep-right pre root!-is p!-is q!-is c17'1 c17'3 (rewriteI (is-nothing c22) r19-post) r20-post
-  | ret22'15 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 {r19} r19-post {r20} r20-post c21 c22 => absurd (false/=true (inv c22 *> not-false c21))
+-- | The goals that need an idea are given; `kt-auto` proves the others.
+\func lca-goals : lowestCommonAncestor-goals {
+    | pre20'3 pre _ root!-is _ _ _ _ _ _ _ => pre-sub root!-is pre uv-right (\lam h => subRight root!-is h)
+    | ret17'1 pre _ root!-is _ p!-is c17'1 => found-p pre root!-is p!-is c17'1
+    | ret17'2 pre _ root!-is _ _ _ _ q!-is c17'3 => found-q pre root!-is q!-is c17'3
+    | ret21'3 pre _ root!-is _ p!-is _ _ q!-is _ r19-post r20-post c21 c21'1 => split-goal pre root!-is p!-is q!-is r19-post r20-post (not-true c21) (not-true c21'1)
+    | ret22'13 pre _ root!-is _ p!-is c17'1 _ q!-is c17'3 r19-post r20-post _ c21'1 _ => keep-left pre root!-is p!-is q!-is c17'1 c17'3 r19-post (rewriteI (is-nothing (not-false c21'1)) r20-post)
+    | ret22'14 pre _ root!-is _ p!-is c17'1 _ q!-is c17'3 r19-post r20-post _ c22 => keep-right pre root!-is p!-is q!-is c17'1 c17'3 (rewriteI (is-nothing c22) r19-post) r20-post
+  } => kt-auto (nothing-post, pre-sub-left, pre-sub-right)
 
 \func lowestCommonAncestor-proof : lowestCommonAncestor-contract => lowestCommonAncestor-sound lca-goals lca-termination-goals
 
@@ -356,23 +342,7 @@
   \where \func at (n : TreeNode) : ltN (nodeCount (TreeNode.right n)) (nodeCount (just n)) = true \elim n
     | mkTreeNode _ l r => ltN-plus-r (nodeCount l) (nodeCount r)
 
-\func lca-termination-goals : lowestCommonAncestor-termination-goals \cowith
-  | tpre19 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 => absurd (p-null pre c17)
-  | dec19 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 => nodeCount-left root!-is
-  | tpre20 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 => absurd (p-null pre c17)
-  | dec20 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 => nodeCount-right root!-is
-  | tpre19'1 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 => absurd (p-null pre c17)
-  | dec19'1 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 => nodeCount-left root!-is
-  | tpre20'1 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 => absurd (p-null pre c17)
-  | dec20'1 {root} {p} {q} pre c16 {root!} root!-is c17 c17'1 {q!} q!-is c17'2 => nodeCount-right root!-is
-  | tpre19'2 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 => absurd (q-null pre c17'2)
-  | dec19'2 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 => nodeCount-left root!-is
-  | tpre20'2 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 => absurd (q-null pre c17'2)
-  | dec20'2 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 => nodeCount-right root!-is
-  | tpre19'3 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 => pre-sub root!-is pre uv-left (\lam h => subLeft root!-is h)
-  | dec19'3 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 => nodeCount-left root!-is
-  | tpre20'3 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 => pre-sub root!-is pre uv-right (\lam h => subRight root!-is h)
-  | dec20'3 {root} {p} {q} pre c16 {root!} root!-is c17 {p!} p!-is c17'1 c17'2 {q!} q!-is c17'3 => nodeCount-right root!-is
+\func lca-termination-goals : lowestCommonAncestor-termination-goals => kt-auto (pre-sub-left, pre-sub-right)
 
 \func lowestCommonAncestor-t : lowestCommonAncestor-terminates => lowestCommonAncestor-termination lca-termination-goals
 

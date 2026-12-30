@@ -1,0 +1,76 @@
+-- | Goals about data, arrays after writes, signed values and lemmas, each proved by `kt-auto`.
+\import Kt.Auto
+\import Kt.Base
+\import Kt.Int32
+\import Kt.Pure
+\import Kt.Spec
+\import Kt.Lemmas
+\open Nat (+)
+
+\data Node | node (val : Int32) (left right : Maybe Node)
+  \where {
+    \func val (n : Node) : Int32 | node v _ _ => v
+    \func left (n : Node) : Maybe Node | node _ l _ => l
+    \func right (n : Node) : Maybe Node | node _ _ r => r
+  }
+
+\func count (t : Maybe Node) : Nat
+  | nothing => 0
+  | just (node _ l r) => suc (count l + count r)
+
+\func every (p : Int32 -> Bool) (t : Maybe Node) : Bool \elim t
+  | nothing => true
+  | just (node v l r) => p v and every p l and every p r
+
+\func above (lo : Maybe Int32) (x : Int32) : Bool \elim lo
+  | nothing => true
+  | just b => ilt b x
+
+-- Cases and equations of data
+
+\func is-nothing {A : \Type} {m : Maybe A} (c : isNothing m = true) : m = nothing => kt-auto
+\func not-both {A : \Type} {m : Maybe A} {a : A} (e : m = just a) (c : isNothing m = true) : Empty => kt-auto
+\func same-value {A : \Type} {m : Maybe A} {a b : A} (p : m = just a) (q : m = just b) : a = b => kt-auto
+\func smaller {t : Maybe Node} {n : Node} (e : t = just n) : \Sigma (count (Node.left n) < count t) (count (Node.right n) < count t) => kt-auto
+\func fields {t : Maybe Node} {n : Node} {p : Int32 -> Bool} (e : t = just n) (a : every p t) : p (Node.val n) and every p (Node.left n) => kt-auto
+\func bound {lo : Maybe Int32} {b v : Int32} (e : lo = just b) (c : ile v b = false) : above lo v => kt-auto
+\func bound-below {lo : Maybe Int32} {v x : Int32} (a : above lo v) (b : ilt v x) : above lo x => kt-auto
+
+-- Signed values, whatever their signs
+
+\func signed-trans {a b c : Int32} (p : ilt a b) (q : ile b c) : ilt a c => kt-auto
+\func signed-toZ {a b c : Int32} (p : toZ a <=Z toZ b) (q : ilt b c) : ilt a c => kt-auto
+\func signed-zero {a b : Int32} (p : a <= 10) (q : ilt b a) (r : ile 3 b) : b <= 9 => kt-auto
+
+-- Arrays after a write
+
+\func written {xs : Arr Int32} {i : Int32} {j : Nat} (v : Int32) (p : i < j) : nth (aset xs i v) j = nth xs j => kt-auto
+\func write-keeps {xs : Arr Int32} {i : Int32} (v : Int32) (p : v <= 5) (all : \Pi (j : Nat) -> j < i -> nth xs j <= 5) (j : Nat) (q : j < suc i) : nth (aset xs i v) j <= 5 => kt-auto
+\func marked {xs : Arr Bool} {i : Int32} {j : Nat} (p : nth xs j = true) : nth (aset xs i true) j = true => kt-auto
+
+\func all-small (xs : Arr Int32) (n : Nat) : Bool \elim n
+  | 0 => true
+  | suc n => nth xs n < 10 and all-small xs n
+-- `iinc i` is `suc i`, on which `all-small` computes
+\func one-more {xs : Arr Int32} {i : Int32} (n : i <= 100) (h : all-small xs i) (v : nth xs i < 10) : all-small xs (iinc i) => kt-auto
+
+-- Lemmas by name, the function itself for an induction among them
+
+\func every-combine {t : Maybe Node} {p q s : Int32 -> Bool} (f : \Pi (x : Int32) -> p x -> q x -> s x) (a : every p t) (b : every q t) : every s t \elim t
+  | nothing => idp
+  | just (node v l r) => kt-auto (every-combine)
+
+\func every-above {lo : Maybe Int32} {v : Int32} {t : Maybe Node} (a : every (ilt v) t) (b : above lo v) : every (above lo) t \elim t
+  | nothing => idp
+  | just (node x l r) => kt-auto (every-above)
+
+\func count-below {n : Nat} (t : Maybe Node) (f : \Pi (s : Maybe Node) -> count s < n -> count s <= 7) (e : suc (count t) = n) : count t <= 7 => kt-auto
+
+-- Records of goals
+
+\record Goals (P : Nat -> \Type)
+  | first : \Pi {a b : Nat} -> a < b -> a <= b
+  | second : \Pi {t : Maybe Node} (c : isNothing t = false) -> 0 < count t
+  | third : P 3
+\func goals : Goals (\lam n => n <= 5) => kt-auto
+\func some-goals {P : Nat -> \Type} (p : P 3) : Goals P { | third => p } => kt-auto
