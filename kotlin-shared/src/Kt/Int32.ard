@@ -19,7 +19,7 @@
 -- known `b` and an unknown `a` (in proofs) the latter is a sum of a variable and a literal near
 -- 2^32, which Arend unfolds one `suc` at a time when it evaluates it.
 \func isub (a b : Int32) : Int32
-  => if (leN b a) (natSub a b Nat.mod 4294967296) (natSub 4294967296 (natSub b a) Nat.mod 4294967296)
+  => if (b <= a) (natSub a b Nat.mod 4294967296) (natSub 4294967296 (natSub b a) Nat.mod 4294967296)
 \func imul (a b : Int32) : Int32 => (a Nat.* b) Nat.mod 4294967296
 \func ineg (a : Int32) : Int32 => natSub 4294967296 a Nat.mod 4294967296
 \func iinc (a : Int32) : Int32 => iadd a 1
@@ -29,7 +29,7 @@
 \func MAX_VALUE : Int32 => 2147483647
 
 -- | Is the signed value negative?
-\func isNeg (a : Int32) : Bool => leN 2147483648 a
+\func isNeg (a : Int32) : Bool => 2147483648 <= a
 
 -- | Signed `<` on the unsigned representation: a negative value (at least 2^31) is below every
 -- non-negative one, and values of the same sign compare as natural numbers. `iltSign sa sb u` is
@@ -39,11 +39,11 @@
 -- and with unknown arguments (in proofs) Arend unfolded the shift one `suc` at a time.
 \func iltSign (sa sb u : Bool) : Bool => if sa (if sb u true) (if sb false u)
 
-\func ilt (a b : Int32) : Bool => iltSign (isNeg a) (isNeg b) (ltN a b)
+\func ilt (a b : Int32) : Bool => iltSign (isNeg a) (isNeg b) (a < b)
 \func ile (a b : Int32) : Bool => not (ilt b a)
 \func igt (a b : Int32) : Bool => ilt b a
 \func ige (a b : Int32) : Bool => ile b a
-\func ieq (a b : Int32) : Bool => eqN a b
+\func ieq (a b : Int32) : Bool => a == b
 
 -- | Magnitude of the signed value; `MIN_VALUE` gives 2^31.
 \func iabs (a : Int32) : Nat => if (isNeg a) (natSub 4294967296 a) a
@@ -64,15 +64,15 @@
 
 -- Char
 
-\func ceq (a b : Char16) : Bool => eqN a b
-\func clt (a b : Char16) : Bool => ltN a b
-\func cle (a b : Char16) : Bool => leN a b
-\func cgt (a b : Char16) : Bool => ltN b a
-\func cge (a b : Char16) : Bool => leN b a
+\func ceq (a b : Char16) : Bool => a == b
+\func clt (a b : Char16) : Bool => a < b
+\func cle (a b : Char16) : Bool => a <= b
+\func cgt (a b : Char16) : Bool => b < a
+\func cge (a b : Char16) : Bool => b <= a
 
 -- | `Char - Char : Int`.
 \func csub (a b : Char16) : Int32
-  => if (leN b a) (natSub a b Nat.mod 4294967296) (natSub 4294967296 (natSub b a) Nat.mod 4294967296)
+  => if (b <= a) (natSub a b Nat.mod 4294967296) (natSub 4294967296 (natSub b a) Nat.mod 4294967296)
 
 -- | `Char + Int` and `Char - Int` wrap modulo 2^16. Both subtract, as `iadd` does: `c + i` is
 -- `c - (2^16 - i mod 2^16)`.
@@ -80,6 +80,6 @@
 \func cminus (c : Char16) (i : Int32) : Char16 => by c (i Nat.mod 65536)
   \where
     -- | `c - k` modulo 2^16, for `k <= 2^16`, by cases on `k <= c` like `isub`.
-    \func by (c : Char16) (k : Nat) : Char16 => if (leN k c) (natSub c k Nat.mod 65536) (natSub 65536 (natSub k c) Nat.mod 65536)
+    \func by (c : Char16) (k : Nat) : Char16 => if (k <= c) (natSub c k Nat.mod 65536) (natSub 65536 (natSub k c) Nat.mod 65536)
 
 \func ccode (c : Char16) : Int32 => c Nat.mod 4294967296

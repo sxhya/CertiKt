@@ -78,7 +78,7 @@
 -- The bounds check goes through the named `aGetIf`, so that proofs can rewrite its outcome. The
 -- index is `\strict`, as in `arrGet` (Kt.Heap): `nth` reads trie key `suc i`, on which `tget` gets
 -- stuck unless `i` is a literal.
-\func aGet {A : \Type} (xs : Arr A) (\strict i : Int32) : Result A => aGetIf xs i (ltN i (alen xs))
+\func aGet {A : \Type} (xs : Arr A) (\strict i : Int32) : Result A => aGetIf xs i (i < alen xs)
 
 \func aGetIf {A : \Type} (xs : Arr A) (i : Int32) (inBounds : Bool) : Result A \elim inBounds
   | true => rOk (nth xs i)
@@ -96,7 +96,7 @@
 -- | `xs[i] = v` in code that passes the state of an array along (kt2ard README, "State passing"): the
 -- array after the write, which takes the place of `xs` in the code that follows. The index and the
 -- value are `\strict`, as in `arrSet` (Kt.Heap).
-\func aSet {A : \Type} (xs : Arr A) (\strict i : Int32) (\strict v : A) : Result (Arr A) => aSetIf xs i v (ltN i (alen xs))
+\func aSet {A : \Type} (xs : Arr A) (\strict i : Int32) (\strict v : A) : Result (Arr A) => aSetIf xs i v (i < alen xs)
 
 \func aSetIf {A : \Type} (xs : Arr A) (i : Int32) (v : A) (inBounds : Bool) : Result (Arr A) \elim inBounds
   | true => rOk (aset xs i v)

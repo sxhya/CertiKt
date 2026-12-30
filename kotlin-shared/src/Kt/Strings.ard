@@ -27,7 +27,7 @@
   | _ :: s, suc n => sAt s n
 
 -- | `s[i]`. As in `aGet`, a negative index is above every length.
-\func sGet (s : KString) (\strict i : Int32) : Result Char16 => sGetIf s i (ltN i s.len)
+\func sGet (s : KString) (\strict i : Int32) : Result Char16 => sGetIf s i (i < s.len)
 
 \func sGetIf (s : KString) (i : Int32) (inBounds : Bool) : Result Char16 \elim inBounds
   | true => rOk (sAt s i)
@@ -57,7 +57,7 @@
   | suc n, c :: s => c :: sTake n s
 
 -- | `s.substring(from, to)`
-\func sSubstring (s : KString) (\strict from to : Int32) : Result KString => sSubstringIf s from to (leN from to and leN to s.len)
+\func sSubstring (s : KString) (\strict from to : Int32) : Result KString => sSubstringIf s from to (from <= to and leN to s.len)
 
 \func sSubstringIf (s : KString) (from to : Int32) (inBounds : Bool) : Result KString \elim inBounds
   | true => rOk (sTake (natSub to from) (sDrop from s))
@@ -65,11 +65,11 @@
 
 -- | `s.substring(from)`
 \func sSubstringFrom (s : KString) (\strict from : Int32) : Result KString
-  => if (leN from s.len) (rOk (sDrop from s)) (rThrown StringIndexOutOfBoundsException)
+  => if (from <= s.len) (rOk (sDrop from s)) (rThrown StringIndexOutOfBoundsException)
 
 -- | `sb.deleteCharAt(i)`
 \func sDeleteAt (s : KString) (\strict i : Int32) : Result KString
-  => if (ltN i s.len) (rOk (sAppend (sTake i s) (sDrop (suc i) s))) (rThrown StringIndexOutOfBoundsException)
+  => if (i < s.len) (rOk (sAppend (sTake i s) (sDrop (suc i) s))) (rThrown StringIndexOutOfBoundsException)
 
 -- | `sb.setLength(n)`: cut, or filled up with characters of code 0.
 \func sSetLength (s : KString) (\strict n : Int32) : Result KString
@@ -85,7 +85,7 @@
   \where
     \func onto (s : KString) (\strict r : KString) : Result KString \elim s
       | nil => rOk r
-      | c :: s => if (leN 55296 c and ltN c 57344) (rUnsupported notAscii) (onto s (c :: r))
+      | c :: s => if (55296 <= c and ltN c 57344) (rUnsupported notAscii) (onto s (c :: r))
 
 -- | `s.toCharArray()`
 \func sToChars (s : KString) : Arr Char16 => aOf {Char16} 0 s
@@ -162,8 +162,8 @@
       | c :: s => digitValue c >>=R \lam d => parse s (10 Nat.* n Nat.+ d)
 
     \func digitValue (c : Char16) : Result Nat
-      => if (leN 128 c) (rUnsupported notAscii) (if (leN 48 c and leN c 57) (rOk (natSub c 48)) (rThrown NumberFormatException))
+      => if (128 <= c) (rUnsupported notAscii) (if (48 <= c and leN c 57) (rOk (natSub c 48)) (rThrown NumberFormatException))
 
-    \func positive (n : Nat) : Result Int32 => if (ltN n 2147483648) (rOk (n Nat.mod 4294967296)) (rThrown NumberFormatException)
-    \func negative (n : Nat) : Result Int32 => if (leN n 2147483648) (rOk (natSub 4294967296 n Nat.mod 4294967296)) (rThrown NumberFormatException)
+    \func positive (n : Nat) : Result Int32 => if (n < 2147483648) (rOk (n Nat.mod 4294967296)) (rThrown NumberFormatException)
+    \func negative (n : Nat) : Result Int32 => if (n <= 2147483648) (rOk (natSub 4294967296 n Nat.mod 4294967296)) (rThrown NumberFormatException)
   }

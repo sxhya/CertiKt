@@ -34,7 +34,7 @@
   => false/=true (inv p *> transport (\lam w => sEq a w = true) e (sEq-refl a))
 
 -- | Strings of one length with the same characters are equal.
-\func sAt-ext (a b : KString) (n : a.len = {Nat} b.len) (h : \Pi (i : Nat) -> ltN i a.len = true -> sAt a i = sAt b i) : a = b \elim a, b
+\func sAt-ext (a b : KString) (n : a.len = {Nat} b.len) (h : \Pi (i : Nat) -> i < a.len -> sAt a i = sAt b i) : a = b \elim a, b
   | nil, nil => idp
   | nil, _ :: _ => absurd (suc/=0 (inv n))
   | _ :: _, nil => absurd (suc/=0 n)
@@ -43,7 +43,7 @@
 -- Appending and substrings
 
 -- | There is nothing outside a string.
-\func sAt-outside (s : KString) (n : Nat) (p : leN s.len n = true) : sAt s n = 0 \elim s, n
+\func sAt-outside (s : KString) (n : Nat) (p : s.len <= n) : sAt s n = 0 \elim s, n
   | nil, _ => idp
   | c :: s, 0 => absurd (false/=true p)
   | c :: s, suc n => sAt-outside s n p
@@ -79,13 +79,13 @@
   | suc _, nil => idp
   | suc n, c :: s => sDrop-at n s i *> pmap (sAt (c :: s)) (inv (plus-suc-l n i))
 
-\func sTake-at (n : Nat) (s : KString) (i : Nat) (p : ltN i n = true) : sAt (sTake n s) i = sAt s i \elim n, s, i
+\func sTake-at (n : Nat) (s : KString) (i : Nat) (p : i < n) : sAt (sTake n s) i = sAt s i \elim n, s, i
   | 0, s, i => absurd (false/=true (inv (ltN-0-right {i}) *> p))
   | suc _, nil, _ => idp
   | suc _, _ :: _, 0 => idp
   | suc n, _ :: s, suc i => sTake-at n s i p
 
-\func sTake-len (n : Nat) (s : KString) (p : leN n s.len = true) : DArray.len {sTake n s} = {Nat} n \elim n, s
+\func sTake-len (n : Nat) (s : KString) (p : n <= s.len) : DArray.len {sTake n s} = {Nat} n \elim n, s
   | 0, s => idp
   | suc _, nil => absurd (false/=true p)
   | suc n, _ :: s => pmap suc (sTake-len n s p)
@@ -99,7 +99,7 @@
   | suc k, nil => sDrop-nil m *> inv (sDrop-nil (suc k Nat.+ m))
   | suc k, c :: s => sDrop-drop m k s *> pmap (\lam n => sDrop n (c :: s)) (inv (plus-suc-l k m))
 
-\func sDrop-len (n : Nat) (s : KString) (p : leN n s.len = true) : DArray.len {sDrop n s} Nat.+ n = s.len \elim n, s
+\func sDrop-len (n : Nat) (s : KString) (p : n <= s.len) : DArray.len {sDrop n s} Nat.+ n = s.len \elim n, s
   | 0, s => idp
   | suc _, nil => absurd (false/=true p)
   | suc n, _ :: s => pmap suc (sDrop-len n s p)
@@ -109,8 +109,8 @@
   | _ :: s => sDrop-all s
 
 -- | `s.substring(i, j)` within the string is the `n = j - i` characters from `i` on.
-\func sSubstring-ok {s : KString} {i j : Int32} {n : Nat} (e : j = {Nat} i Nat.+ n) (p : leN j s.len = true) : sSubstring s i j = rOk (sTake n (sDrop i s))
-  => \let | ij : leN i j = true => transport (\lam (z : Nat) => leN i z = true) (inv e) (leN-plus-r {i} {n})
+\func sSubstring-ok {s : KString} {i j : Int32} {n : Nat} (e : j = {Nat} i Nat.+ n) (p : j <= s.len) : sSubstring s i j = rOk (sTake n (sDrop i s))
+  => \let | ij : i <= j => transport (\lam (z : Nat) => i <= z = true) (inv e) (leN-plus-r {i} {n})
           | d : natSub j i = n => pmap (\lam (z : Nat) => natSub z i) (e *> plus-comm i n) *> natSub-plus-r n i
      \in transport (\lam c => sSubstringIf s i j c = rOk (sTake n (sDrop i s))) (inv (true-and ij p)) (pmap (\lam z => rOk (sTake z (sDrop i s))) d)
 
@@ -121,43 +121,43 @@
   | branch _ _ _ => idp
 
 -- | `fill` writes the elements of `s` at the keys from `k` on, and leaves those before `k`.
-\func fill-before (s : KString) (k : Nat) (t : Trie Char16) (m : Nat) (pm : ltN 0 m = true) (mk : ltN m k = true)
+\func fill-before (s : KString) (k : Nat) (t : Trie Char16) (m : Nat) (pm : 0 < m) (mk : m < k)
   : tget (aOf.fill s k t) m = tget t m \elim s
   | nil => idp
   | c :: s => fill-before s (suc k) _ m pm (ltN-step {m} {k} mk) *> pmap (\lam t => tget t m) (tforce-id _)
               *> tget-tset-other 64 t k m c (ltN-trans {0} {m} {k} pm mk) pm (apart mk)
   \where
-    \func apart {m k : Nat} (p : ltN m k = true) : eqN k m = false
-      => \case eqN k m \as e, idp : eqN k m = e \with {
+    \func apart {m k : Nat} (p : m < k) : k == m = false
+      => \case k == m \as e, idp : k == m = e \with {
         | false, q => q
-        | true, q => absurd (false/=true (inv (ltN-irrefl {m}) *> transport (\lam z => ltN m z = true) (eqN-eq q) p))
+        | true, q => absurd (false/=true (inv (ltN-irrefl {m}) *> transport (\lam z => m < z = true) (eqN-eq q) p))
       }
 
-\func fill-at (s : KString) (k : Nat) (t : Trie Char16) (i : Nat) (pk : ltN 0 k = true) (p : ltN i s.len = true) (fits : leN (k Nat.+ i) 4294967296 = true)
+\func fill-at (s : KString) (k : Nat) (t : Trie Char16) (i : Nat) (pk : 0 < k) (p : i < s.len) (fits : k Nat.+ i <= 4294967296)
   : tget (aOf.fill s k t) (k Nat.+ i) = just (sAt s i) \elim s, i
   | nil, i => absurd (false/=true (inv (ltN-0-right {i}) *> p))
   | c :: s, 0 => fill-before s (suc k) _ k pk (ltN-suc k) *> pmap (\lam t => tget t k) (tforce-id _) *> tget-tset-same 64 t k c (trie-fits-64 fits) pk
-  | c :: s, suc i => pmap (tget _) (inv (plus-suc-l k i)) *> fill-at s (suc k) _ i idp p (transport (\lam z => leN z 4294967296 = true) (inv (plus-suc-l k i)) fits)
+  | c :: s, suc i => pmap (tget _) (inv (plus-suc-l k i)) *> fill-at s (suc k) _ i idp p (transport (\lam z => z <= 4294967296 = true) (inv (plus-suc-l k i)) fits)
 
 -- | `s.toCharArray()[i] == s[i]`
-\func sToChars-at (s : KString) (i : Nat) (p : ltN i s.len = true) (fits : leN s.len 4294967296 = true) : nth (sToChars s) i = sAt s i
+\func sToChars-at (s : KString) (i : Nat) (p : i < s.len) (fits : s.len <= 4294967296) : nth (sToChars s) i = sAt s i
   => pmap (maybe {Char16} {Char16} 0 (\lam x => x)) (pmap (tget (aOf.fill s 1 leaf)) (inv (plus-comm 1 i))
-       *> fill-at s 1 leaf i idp p (transport (\lam z => leN z 4294967296 = true) (inv (plus-comm 1 i)) (leN-trans {suc i} {s.len} {4294967296} (ltN-to-leN p) fits)))
+       *> fill-at s 1 leaf i idp p (transport (\lam z => z <= 4294967296 = true) (inv (plus-comm 1 i)) (leN-trans {suc i} {s.len} {4294967296} (ltN-to-leN p) fits)))
 
 \func from-len (xs : Arr Char16) (i n : Nat) : DArray.len {sOfChars.from xs i n} = {Nat} n \elim n
   | 0 => idp
   | suc n => pmap suc (from-len xs (suc i) n)
 
 -- | Character `i` of `String(chars)` is `chars[i]`.
-\func from-at (xs : Arr Char16) (i n j : Nat) (p : ltN j n = true) : sAt (sOfChars.from xs i n) j = nth xs (i Nat.+ j) \elim n, j
+\func from-at (xs : Arr Char16) (i n j : Nat) (p : j < n) : sAt (sOfChars.from xs i n) j = nth xs (i Nat.+ j) \elim n, j
   | 0, j => absurd (false/=true (inv (ltN-0-right {j}) *> p))
   | suc n, 0 => idp
   | suc n, suc j => from-at xs (suc i) n j p *> pmap (nth xs) (plus-suc-l i j)
 
 -- | `String(s.toCharArray()) == s`
-\func sOfChars-toChars (s : KString) (fits : leN s.len 4294967296 = true) : sOfChars (sToChars s) = s
+\func sOfChars-toChars (s : KString) (fits : s.len <= 4294967296) : sOfChars (sToChars s) = s
   => sAt-ext _ s (from-len (sToChars s) 0 s.len) (\lam i p =>
-       \let q => transport (\lam z => ltN i z = true) (from-len (sToChars s) 0 s.len) p
+       \let q => transport (\lam z => i < z = true) (from-len (sToChars s) 0 s.len) p
        \in from-at (sToChars s) 0 s.len i q *> pmap (nth (sToChars s)) (plus-0-l i) *> sToChars-at s i q fits)
 
 -- Splitting undoes joining.
@@ -198,7 +198,7 @@
   | suc n => 10 Nat.* tens n
 
 -- | Parsing the digits of `n`, and then `rest`, is parsing `rest` after `n`.
-\func parse-digits (size n : Nat) (rest : KString) (fits : ltN n (tens size) = true)
+\func parse-digits (size n : Nat) (rest : KString) (fits : n < tens size)
   : sToInt.parse (digits size n rest) 0 = sToInt.parse rest n \elim size
   | 0 => pmap (sToInt.parse rest) (inv (leN-0-eq (ltN-leN-pred {n} {1} {0} fits idp)))
   | suc size =>
@@ -208,11 +208,11 @@
              => pmap (\lam v => v >>=R \lam d => sToInt.parse rest (10 Nat.* q Nat.+ d)) (digit-value d)
     \in \case n Nat.div 10 \as q, idp : n Nat.div 10 = q \return sToInt.parse (digits.more size q (digitChar d :: rest)) 0 = sToInt.parse rest n \with {
       | 0, e => step 0 *> pmap (sToInt.parse rest) (inv (pmap (\lam q => 10 Nat.* q Nat.+ d) e) *> whole)
-      | suc q, e => parse-digits size (suc q) (digitChar d :: rest) (div-fits (transport (\lam z => leN z n = true) (pmap (10 Nat.*) e) (transport (\lam z => leN (10 Nat.* (n Nat.div 10)) z = true) whole (leN-plus-r {10 Nat.* (n Nat.div 10)} {d}))) fits)
+      | suc q, e => parse-digits size (suc q) (digitChar d :: rest) (div-fits (transport (\lam z => z <= n = true) (pmap (10 Nat.*) e) (transport (\lam z => 10 Nat.* (n Nat.div 10) <= z = true) whole (leN-plus-r {10 Nat.* (n Nat.div 10)} {d}))) fits)
                     *> step (suc q) *> pmap (sToInt.parse rest) (inv (pmap (\lam q => 10 Nat.* q Nat.+ d) e) *> whole)
     }
   \where
-    \func div-fits {q n t : Nat} (le : leN (10 Nat.* q) n = true) (lt : ltN n (10 Nat.* t) = true) : ltN q t = true
+    \func div-fits {q n t : Nat} (le : 10 Nat.* q <= n) (lt : n < 10 Nat.* t) : q < t
       => ltN-cases q t (\lam p => p) (\lam ge => absurd (false/=true
            (inv (ltN-irrefl {n}) *> ltN-leN-trans {n} {10 Nat.* t} {n} lt (leN-trans {10 Nat.* t} {10 Nat.* q} {n} (leN-mul-r {10} {t} {q} ge) le))))
 
@@ -244,11 +244,11 @@
       \in pmap sToInt (if-else q *> start.3) *> toInt-unsigned start.1 start.2
           *> pmap (\lam s => sToInt.number s >>=R sToInt.positive) (inv start.3)
           *> pmap (>>=R sToInt.positive) (number-digits n)
-          *> if-then (small-lt q) *> pmap rOk (fin-eqN {4294967296} {n Nat.mod 4294967296} {n} (transport (\lam z => eqN z n = true) (inv (mod-small {n} {4294967296} (fin-lt n))) (eqN-refl {n})))
+          *> if-then (small-lt q) *> pmap rOk (fin-eqN {4294967296} {n Nat.mod 4294967296} {n} (transport (\lam z => z == n = true) (inv (mod-small {n} {4294967296} (fin-lt n))) (eqN-refl {n})))
     | true, q =>
       \let | m : Int32 => ineg n
            | mn : m = {Nat} natSub 4294967296 n => ineg-pos (ltN-leN-trans {0} {2147483648} {n} idp q)
-           | half : leN (natSub 4294967296 n) 2147483648 = true => natSub-mono-r {4294967296} {2147483648} {n} q
+           | half : natSub 4294967296 n <= 2147483648 => natSub-mono-r {4294967296} {2147483648} {n} q
            | back : natSub 4294967296 (natSub 4294967296 n) = n => natSub-natSub {4294967296} {n} (leN-of-ltN (fin-lt n))
            | same : natSub 4294967296 (natSub 4294967296 n) Nat.mod 4294967296 = {Nat} n => pmap {Nat} {Nat} (Nat.mod 4294967296) back *> mod-small {n} {4294967296} (fin-lt n)
       \in pmap sToInt (if-then q)
@@ -256,7 +256,7 @@
           *> pmap (>>=R sToInt.negative) (number-digits m)
           *> pmap sToInt.negative mn *> if-then half
           *> pmap rOk (fin-eqN {4294967296} {natSub 4294967296 (natSub 4294967296 n) Nat.mod 4294967296} {n}
-               (transport (\lam z => eqN z n = true) (inv same) (eqN-refl {n})))
+               (transport (\lam z => z == n = true) (inv same) (eqN-refl {n})))
   }
 
 -- | A printed number has no comma, so `split(",")` finds it whole (`sSplit-first`).
@@ -305,6 +305,6 @@
       | x :: a => sAppend-cancel a b c (pmap (sDrop 1) e)
 
 -- | `c - d` for a character `c` that is not before `d`
-\func csub-small {a b : Char16} (p : leN b a = true) : csub a b = {Nat} natSub a b
+\func csub-small {a b : Char16} (p : b <= a) : csub a b = {Nat} natSub a b
   => transport (\lam c => (if c (natSub a b Nat.mod 4294967296) (natSub 4294967296 (natSub b a) Nat.mod 4294967296) : Int32) = {Nat} natSub a b) (inv p)
        (mod-small {natSub a b} {4294967296} (leN-ltN-trans {natSub a b} {a} {4294967296} (natSub-le {a} {b}) (ltN-trans {a} {65536} {4294967296} (fin-lt a) idp)))

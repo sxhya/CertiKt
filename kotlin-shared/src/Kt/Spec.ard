@@ -51,8 +51,8 @@
 
 -- | `<=` on integers with the given signs (`true` for negative) and magnitudes.
 \func le-by-sign (negA negB : Bool) (a b : Nat) : Bool \elim negA, negB
-  | false, false => leN a b
-  | true, true => leN b a
+  | false, false => a <= b
+  | true, true => b <= a
   | true, false => true
   | false, true => false
 
@@ -94,14 +94,14 @@
   | kRef => 3
 
 \func isArrayOf (h : Heap) (r : Ref) (k : ArrKind) : Bool => \case getObj h r \with {
-  | just (oArr k' _ _) => eqN (arrKindCode k) (arrKindCode k')
+  | just (oArr k' _ _) => arrKindCode k == arrKindCode k'
   | _ => false
 }
 
 -- Objects
 
 \func isInstanceOf (h : Heap) (r : Ref) (cls : Nat) : Bool => \case getObj h r \with {
-  | just (oInst c _) => eqN c cls
+  | just (oInst c _) => c == cls
   | _ => false
 }
 

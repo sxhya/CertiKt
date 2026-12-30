@@ -11,7 +11,7 @@
 -- `run p` completely, unfolding the program under every lambda, and does not terminate.
 \func sameResult {A : \Type} (eq : A -> A -> Bool) (r s : Result A) : Bool \elim r, s
   | rOk a, rOk b => eq a b
-  | rThrown e, rThrown e' => eqN (exnCode e) (exnCode e')
+  | rThrown e, rThrown e' => exnCode e == exnCode e'
   | rUnsupported _, rUnsupported _ => true
   | rOutOfFuel, rOutOfFuel => true
   | _, _ => false

@@ -60,6 +60,13 @@
 
 -- Comparisons on `Nat` via the Prelude's native subtraction. Never recurse on large numbers in
 -- unary: the values here go up to 2^32.
+--
+-- They are written `a < b`, `a <= b` and `a == b`: `ltN`, `leN` and `eqN` are other names of the same
+-- functions, which lemmas are named after. Where a type is expected, `a < b` means `a < b = true`
+-- (`Bool.isTrue`).
+--
+-- An `Int32` is a `Nat` by its unsigned representation, so on `Int32`s these compare *unsigned*:
+-- `neg32 1 < 0` is `false`. Kotlin's `<` on `Int` is `ilt` (Kt.Int32).
 
 -- | Truncated subtraction.
 \func natSub (a b : Nat) : Nat => \case a Nat.- b \with {
@@ -67,14 +74,14 @@
   | neg _ => 0
 }
 
-\func ltN (a b : Nat) : Bool => \case a Nat.- b \with {
+\func ltN \alias \infix 4 < (a b : Nat) : Bool => \case a Nat.- b \with {
   | pos _ => false
   | neg (suc _) => true
 }
 
-\func leN (a b : Nat) : Bool => not (ltN b a)
+\func leN \alias \infix 4 <= (a b : Nat) : Bool => not (b < a)
 
-\func eqN (a b : Nat) : Bool => \case a Nat.- b \with {
+\func eqN \alias \infix 4 == (a b : Nat) : Bool => \case a Nat.- b \with {
   | pos 0 => true
   | pos (suc _) => false
   | neg (suc _) => false

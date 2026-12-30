@@ -73,7 +73,7 @@
 
 -- | `xs[i] = x`
 \func listSet {A : \Type} (xs : Array A) (\strict i : Int32) (\strict x : A) : Result (Array A)
-  => if (ltN i xs.len) (rOk (listPut xs i x)) (rThrown IndexOutOfBoundsException)
+  => if (i < xs.len) (rOk (listPut xs i x)) (rThrown IndexOutOfBoundsException)
 
 -- | The list with `x` for element `n`; unchanged if it has no element `n`.
 \func listPut {A : \Type} (xs : Array A) (n : Nat) (\strict x : A) : Array A \elim xs, n
@@ -83,7 +83,7 @@
 
 -- | `xs.add(i, x)`
 \func listInsert {A : \Type} (xs : Array A) (\strict i : Int32) (\strict x : A) : Result (Array A)
-  => if (leN i xs.len) (rOk (insert-at xs i x)) (rThrown IndexOutOfBoundsException)
+  => if (i <= xs.len) (rOk (insert-at xs i x)) (rThrown IndexOutOfBoundsException)
   \where
     \func insert-at {A : \Type} (xs : Array A) (n : Nat) (\strict x : A) : Array A \elim xs, n
       | xs, 0 => x :: xs
@@ -226,7 +226,7 @@
 -- 'a'..'z', whose terms can double with each iteration; the lemma `charRangeR-ok` goes on with the list.
 \func charRangeR (fuel : Nat) (\strict a b : Char16) : Result (Array Char16) \elim fuel
   | 0 => noFuelR
-  | suc fuel => if (leN (natSub (suc b) a) fuel) (rOk (charRange a b)) noFuelR
+  | suc fuel => if (natSub (suc b) a <= fuel) (rOk (charRange a b)) noFuelR
 
 -- | `xs.joinToString()` of numbers
 \func intsToString (xs : Array Int32) (sep : KString) : KString => sJoin (listMap {Int32} {KString} sOfInt xs) sep
@@ -249,7 +249,7 @@
   | keyed _ _ less => less
 
 \func intKey : Key Int32 => keyed ieq (\lam n => n) (just ilt)
-\func charKey : Key Char16 => keyed ceq ccode (just (\lam a b => ltN a b))
+\func charKey : Key Char16 => keyed ceq ccode (just (\lam a b => a < b))
 \func boolKey : Key Bool => keyed beq (\lam b => if {Int32} b 1231 1237) (just (\lam a b => not a and b))
 \func stringKey : Key KString => keyed sEq (hashOver {Char16} ccode 0) (just string-less)
   \where
@@ -257,7 +257,7 @@
     \func string-less (a b : KString) : Bool \elim a, b
       | _, nil => false
       | nil, _ :: _ => true
-      | x :: a, y :: b => if (eqN x y) (string-less a b) (ltN x y)
+      | x :: a, y :: b => if (x == y) (string-less a b) (x < y)
 \func listKey {A : \Type} (k : Key A) : Key (Array A) => keyed (listEq (keyEq k)) (hashOver (keyHash k) 1) nothing
 
 -- | `31 * h + e` over the elements' hash codes `e`, from `h` on.
@@ -349,8 +349,8 @@
     -- there are more keys than three quarters of the buckets.
     \func grown {K V : \Type} (key : Key K) (cap : Nat) (own : Array (OwnBucket K)) (\strict x : Entry K (\Sigma)) (old : Array (Entry K V)) (size : Nat) : Order K
       => \case ownBuckets.find own (entryHash x Nat.mod cap) \with {
-        | nothing => if (leN 8 (in-bucket cap (entryHash x Nat.mod cap) old))
-            (if (ltN cap 64) (fitted (2 Nat.* cap) (ownBuckets.split cap own) size)
+        | nothing => if (8 <= in-bucket cap (entryHash x Nat.mod cap) old)
+            (if (cap < 64) (fitted (2 Nat.* cap) (ownBuckets.split cap own) size)
               (joined key cap own (entryHash x Nat.mod cap) x (members cap (entryHash x Nat.mod cap) old) rbEmpty size))
             (fitted cap own size)
         | just (ownBucket _ b slots tree) => joined key cap own b x slots tree size
@@ -358,18 +358,18 @@
 
     -- The key `x` joins the bucket `b` with the keys `slots`, which have their own order or are to become a tree.
     \func joined {K : \Type} (key : Key K) (cap : Nat) (own : Array (OwnBucket K)) (\strict b : Nat) (\strict x : Entry K (\Sigma)) (\strict slots : Array (Entry K (\Sigma))) (tree : RbTree K) (size : Nat) : Order K \elim tree
-      | rbEmpty => if (leN 8 slots.len)
+      | rbEmpty => if (8 <= slots.len)
           (if (has-tie key (listAdd slots x)) tied (fitted cap (ownBuckets.put own (ownBuckets.as-tree key b (listAdd slots x))) size))
           (fitted cap (ownBuckets.put own (ownBucket key b (listAdd slots x) rbEmpty)) size)
       | tree => if (has-tie-with key x slots) tied (fitted cap (ownBuckets.put own (ownBuckets.tree-with key b x slots tree)) size)
 
     \func fitted {K : \Type} (\strict cap : Nat) (\strict own : Array (OwnBucket K)) (size : Nat) : Order K
-      => if (ltN (3 Nat.* cap Nat.div 4) size) (hashed (2 Nat.* cap) (ownBuckets.split cap own)) (hashed cap own)
+      => if (3 Nat.* cap Nat.div 4 < size) (hashed (2 Nat.* cap) (ownBuckets.split cap own)) (hashed cap own)
 
     -- Trees order keys by hash code and then by `<`. For different keys with the same hash code and no `<`, the
     -- JVM uses `System.identityHashCode`.
     \func has-tie-with {K : \Type} (key : Key K) (x : Entry K (\Sigma)) (slots : Array (Entry K (\Sigma))) : Bool
-      => isNothing (keyLess key) and listHas (\lam a b => eqN (entryHash a) (entryHash b)) slots x
+      => isNothing (keyLess key) and listHas (\lam a b => entryHash a == entryHash b) slots x
 
     \func has-tie {K : \Type} (key : Key K) (slots : Array (Entry K (\Sigma))) : Bool \elim slots
       | nil => false
@@ -378,12 +378,12 @@
     -- The keys in bucket `b` of `cap`.
     \func members {K V : \Type} (\strict cap b : Nat) (es : Array (Entry K V)) : Array (Entry K (\Sigma)) \elim es
       | nil => nil
-      | e :: es => if (eqN (entryHash e Nat.mod cap) b) (cons (mapKeys.key-only e) (members cap b es)) (members cap b es)
+      | e :: es => if (entryHash e Nat.mod cap == b) (cons (mapKeys.key-only e) (members cap b es)) (members cap b es)
 
     -- The number of keys in bucket `b` of `cap`.
     \func in-bucket {K V : \Type} (\strict cap b : Nat) (es : Array (Entry K V)) : Nat \elim es
       | nil => 0
-      | e :: es => if (eqN (entryHash e Nat.mod cap) b) (suc (in-bucket cap b es)) (in-bucket cap b es)
+      | e :: es => if (entryHash e Nat.mod cap == b) (suc (in-bucket cap b es)) (in-bucket cap b es)
   }
 
 -- | `h xor (h ushr 16)`: the bucket of a key is this modulo the number of buckets.
@@ -408,26 +408,26 @@
 
   \func find {K : \Type} (own : Array (OwnBucket K)) (\strict b : Nat) : Maybe (OwnBucket K) \elim own
     | nil => nothing
-    | ownBucket key n slots tree :: own => if (eqN n b) (just (ownBucket key n slots tree)) (find own b)
+    | ownBucket key n slots tree :: own => if (n == b) (just (ownBucket key n slots tree)) (find own b)
 
   \func number {K : \Type} (o : OwnBucket K) : Nat \elim o
     | ownBucket _ n _ _ => n
 
   \func put {K : \Type} (own : Array (OwnBucket K)) (\strict o : OwnBucket K) : Array (OwnBucket K) \elim own
     | nil => o :: nil
-    | p :: own => if (eqN (number p) (number o)) (cons o own) (cons p (put own o))
+    | p :: own => if (number p == number o) (cons o own) (cons p (put own o))
 
   \func drop {K : \Type} (own : Array (OwnBucket K)) (\strict b : Nat) : Array (OwnBucket K) \elim own
     | nil => nil
-    | p :: own => if (eqN (number p) b) own (cons p (drop own b))
+    | p :: own => if (number p == b) own (cons p (drop own b))
 
   -- By hash code, as signed numbers, and then by `<`.
   \func less {K : \Type} (key : Key K) (a b : Slot K) : Bool
-    => if (eqN (entryHash a) (entryHash b))
+    => if (entryHash a == entryHash b)
           (maybe false (\lam lt => lt (entryKey a) (entryKey b)) (keyLess key))
-          (ltN ((entryHash a Nat.+ 2147483648) Nat.mod 4294967296) ((entryHash b Nat.+ 2147483648) Nat.mod 4294967296))
+          ((entryHash a Nat.+ 2147483648) Nat.mod 4294967296 < (entryHash b Nat.+ 2147483648) Nat.mod 4294967296)
 
-  \func same {K : \Type} (key : Key K) (a b : Slot K) : Bool => eqN (entryHash a) (entryHash b) and keyEq key (entryKey a) (entryKey b)
+  \func same {K : \Type} (key : Key K) (a b : Slot K) : Bool => entryHash a == entryHash b and keyEq key (entryKey a) (entryKey b)
 
   -- The order of iteration
 
@@ -461,7 +461,7 @@
     \where {
       \func part {K : \Type} (\strict cap b : Nat) (slots : Array (Slot K)) : Array (Slot K) \elim slots
         | nil => nil
-        | x :: slots => if (eqN (entryHash x Nat.mod cap) b) (cons x (part cap b slots)) (part cap b slots)
+        | x :: slots => if (entryHash x Nat.mod cap == b) (cons x (part cap b slots)) (part cap b slots)
 
       \func halves {K : \Type} (key : Key K) (cap b : Nat) (\strict lo hi : Array (Slot K)) (tree : RbTree K) (\strict own : Array (OwnBucket K)) : Array (OwnBucket K)
         => half key b lo (listIsEmpty hi) tree (half key (b Nat.+ cap) hi (listIsEmpty lo) tree own)
@@ -469,7 +469,7 @@
       \func half {K : \Type} (key : Key K) (\strict b : Nat) (slots : Array (Slot K)) (whole : Bool) (tree : RbTree K) (\strict own : Array (OwnBucket K)) : Array (OwnBucket K) \elim slots, tree
         | nil, _ => own
         | slots, rbEmpty => cons (ownBucket key b slots rbEmpty) own
-        | slots, tree => if (leN slots.len 6) (cons (ownBucket key b slots rbEmpty) own)
+        | slots, tree => if (slots.len <= 6) (cons (ownBucket key b slots rbEmpty) own)
                            (if whole (cons (ownBucket key b slots tree) own) (cons (as-tree key b slots) own))
     }
 
@@ -621,7 +621,7 @@
   \where {
     -- Whether `a`, which was added before `b`, comes before it.
     \func before {K V : \Type} (cap : Nat) (own : Array (OwnBucket K)) (a b : Entry K V) : Bool
-      => if (eqN (entryHash a Nat.mod cap) (entryHash b Nat.mod cap)) (in-own a b (ownBuckets.find own (entryHash a Nat.mod cap))) (ltN (entryHash a Nat.mod cap) (entryHash b Nat.mod cap))
+      => if (entryHash a Nat.mod cap == entryHash b Nat.mod cap) (in-own a b (ownBuckets.find own (entryHash a Nat.mod cap))) (entryHash a Nat.mod cap < entryHash b Nat.mod cap)
 
     \func in-own {K V : \Type} (a b : Entry K V) (o : Maybe (OwnBucket K)) : Bool \elim o
       | nothing => true
@@ -644,7 +644,7 @@
 
 -- | A change of a map's set of keys since a loop over it began, before the loop takes another key.
 \func unchangedR {R : \Type} (\strict before now : Nat) (go : Result R) : Result R
-  => if (eqN before now) go (rThrown ConcurrentModificationException)
+  => if (before == now) go (rThrown ConcurrentModificationException)
 
 -- Sets
 
@@ -669,18 +669,18 @@
 -- | `HashSet(xs)`, and `xs.toHashSet()` or `hashSetOf(...)`: hash tables that are large enough from the start.
 \func hashSetFrom {A : \Type} (key : Key A) (xs : Array A) : KMap A (\Sigma) => sized key (atLeast16 (suc (4 Nat.* xs.len Nat.div 3))) xs
   \where {
-    \func atLeast16 (n : Nat) : Nat => if (ltN n 16) 16 n
+    \func atLeast16 (n : Nat) : Nat => if (n < 16) 16 n
 
     -- The elements in a table for `n` keys: its size is the smallest power of 2 that is at least `n`.
     \func sized {A : \Type} (key : Key A) (n : Nat) (xs : Array A) : KMap A (\Sigma) => setAddAll key (kmap (hashed (doubled 31 1 n) nil) 0 nil) xs
 
     \func doubled (steps : Nat) (\strict cap : Nat) (n : Nat) : Nat \elim steps
       | 0 => cap
-      | suc steps => if (ltN cap n) (doubled steps (2 Nat.* cap) n) cap
+      | suc steps => if (cap < n) (doubled steps (2 Nat.* cap) n) cap
   }
 
 \func hashSetOf {A : \Type} (key : Key A) (xs : Array A) : KMap A (\Sigma)
-  => hashSetFrom.sized key (if (ltN xs.len 3) (suc xs.len) (suc (4 Nat.* xs.len Nat.div 3))) xs
+  => hashSetFrom.sized key (if (xs.len < 3) (suc xs.len) (suc (4 Nat.* xs.len Nat.div 3))) xs
 
 -- | The elements in the order of iteration; `s.toList()`
 \func setList {A V : \Type} (s : KMap A V) : Result (Array A) => mapOrdered s >>=R \lam es => rOk (listMap entryKey es)

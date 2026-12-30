@@ -51,15 +51,15 @@
   | _ :: xs => pmap suc (listAdd-len xs x)
 
 -- | `xs.size`, if it is below 2^32 (as it is on the JVM).
-\func listSize-small {A : \Type} {xs : Array A} (p : ltN xs.len 4294967296 = true) : listSize xs = {Nat} xs.len => mod-small p
+\func listSize-small {A : \Type} {xs : Array A} (p : xs.len < 4294967296) : listSize xs = {Nat} xs.len => mod-small p
 
 -- | There is an element at each index below the length, and none above.
-\func listAt-in {A : \Type} (xs : Array A) (n : Nat) (p : ltN n xs.len = true) : \Sigma (x : A) (listAt xs n = just x) \elim xs, n
+\func listAt-in {A : \Type} (xs : Array A) (n : Nat) (p : n < xs.len) : \Sigma (x : A) (listAt xs n = just x) \elim xs, n
   | nil, n => absurd (false/=true (inv (ltN-0-right {n}) *> p))
   | x :: _, 0 => (x, idp)
   | _ :: xs, suc n => listAt-in xs n p
 
-\func listAt-bound {A : \Type} (xs : Array A) (n : Nat) {x : A} (e : listAt xs n = just x) : ltN n xs.len = true \elim xs, n
+\func listAt-bound {A : \Type} (xs : Array A) (n : Nat) {x : A} (e : listAt xs n = just x) : n < xs.len \elim xs, n
   | nil, n => absurd (nothing/=just e)
   | _ :: _, 0 => idp
   | _ :: xs, suc n => listAt-bound xs n e
@@ -69,7 +69,7 @@
   => pmap (orThrow IndexOutOfBoundsException) e
 
 -- | The elements of `xs + ys`: first those of `xs`, then those of `ys`.
-\func listAt-left {A : \Type} (xs ys : Array A) (n : Nat) (p : ltN n xs.len = true) : listAt (listAddAll xs ys) n = listAt xs n \elim xs, n
+\func listAt-left {A : \Type} (xs ys : Array A) (n : Nat) (p : n < xs.len) : listAt (listAddAll xs ys) n = listAt xs n \elim xs, n
   | nil, n => absurd (false/=true (inv (ltN-0-right {n}) *> p))
   | _ :: _, 0 => idp
   | _ :: xs, suc n => listAt-left xs ys n p
@@ -79,7 +79,7 @@
   | x :: xs => pmap (listAt (x :: listAddAll xs ys)) (plus-suc-l xs.len n) *> listAt-right xs ys n
 
 -- | After `xs.add(x)` the old elements are where they were, and `x` is at the end.
-\func listAt-add-old {A : \Type} (xs : Array A) (x : A) (n : Nat) (p : ltN n xs.len = true) : listAt (listAdd xs x) n = listAt xs n
+\func listAt-add-old {A : \Type} (xs : Array A) (x : A) (n : Nat) (p : n < xs.len) : listAt (listAdd xs x) n = listAt xs n
   => pmap (\lam l => listAt l n) (listAdd-append xs x) *> listAt-left xs (x :: nil) n p
 
 \func listAt-add-new {A : \Type} (xs : Array A) (x : A) : listAt (listAdd xs x) xs.len = just x \elim xs
@@ -92,12 +92,12 @@
   | _ :: _, 0 => idp
   | _ :: xs, suc n => pmap suc (listPut-len xs n x)
 
-\func listAt-put-same {A : \Type} (xs : Array A) (n : Nat) (x : A) (p : ltN n xs.len = true) : listAt (listPut xs n x) n = just x \elim xs, n
+\func listAt-put-same {A : \Type} (xs : Array A) (n : Nat) (x : A) (p : n < xs.len) : listAt (listPut xs n x) n = just x \elim xs, n
   | nil, n => absurd (false/=true (inv (ltN-0-right {n}) *> p))
   | _ :: _, 0 => idp
   | _ :: xs, suc n => listAt-put-same xs n x p
 
-\func listAt-put-other {A : \Type} (xs : Array A) (n m : Nat) (x : A) (ne : eqN n m = false) : listAt (listPut xs n x) m = listAt xs m \elim xs, n, m
+\func listAt-put-other {A : \Type} (xs : Array A) (n m : Nat) (x : A) (ne : n == m = false) : listAt (listPut xs n x) m = listAt xs m \elim xs, n, m
   | nil, _, _ => idp
   | _ :: _, 0, 0 => absurd (false/=true (inv ne))
   | _ :: _, 0, suc _ => idp
@@ -215,11 +215,11 @@
          \in n (transport (\lam z => InList z xs) (inv (inj x m.1 (in-head idp) (in-tail m.2) (transport (R (f x)) (inv m.3) r))) m.2)
 
 -- | A list without repetitions is no longer than one that has all its elements.
-\func distinct-len {A : \Type} (xs ys : Array A) (d : Distinct xs) (sub : \Pi (x : A) -> InList x xs -> InList x ys) : leN xs.len ys.len = true \elim xs, d
+\func distinct-len {A : \Type} (xs ys : Array A) (d : Distinct xs) (sub : \Pi (x : A) -> InList x xs -> InList x ys) : xs.len <= ys.len \elim xs, d
   | nil, _ => leN-0 {ys.len}
   | x :: xs, distinct-cons n d =>
       \let r => take-out ys (sub x (in-head idp))
-      \in transport (\lam z => leN (suc xs.len) z = true) (inv r.2)
+      \in transport (\lam z => suc xs.len <= z = true) (inv r.2)
             (distinct-len xs r.1 d (\lam y m => \case r.3 y (sub y (in-tail m)) \with {
               | inl e => absurd (n (transport (\lam z => InList z xs) e m))
               | inr m => m
@@ -277,7 +277,7 @@
   | y :: xs, 0 => in-head (pmap (maybe y (\lam z => z)) e)
   | y :: xs, suc i => in-tail (listAt-inList xs i e)
 
-\func inList-listAt {A : \Type} {x : A} (xs : Array A) (m : InList x xs) : \Sigma (i : Nat) (ltN i xs.len = true) (listAt xs i = just x) \elim xs, m
+\func inList-listAt {A : \Type} {x : A} (xs : Array A) (m : InList x xs) : \Sigma (i : Nat) (i < xs.len) (listAt xs i = just x) \elim xs, m
   | y :: xs, in-head e => (0, leN-to-ltN {0} {suc xs.len} (leN-0 {xs.len}), pmap just e)
   | y :: xs, in-tail m => \let r => inList-listAt xs m \in (suc r.1, r.2, r.3)
 
@@ -289,21 +289,21 @@
   | y :: xs, distinct-cons n d, suc i, suc j => pmap suc (distinct-listAt xs d i j e e')
 
 -- | `xs.toIntArray()[i] == xs[i]`, and so for other arrays from lists.
-\func aOf-at {A : \Type} (d : A) (xs : Array A) (i : Nat) {x : A} (e : listAt xs i = just x) (fits : leN xs.len 4294967296 = true) : nth (aOf d xs) i = x
+\func aOf-at {A : \Type} (d : A) (xs : Array A) (i : Nat) {x : A} (e : listAt xs i = just x) (fits : xs.len <= 4294967296) : nth (aOf d xs) i = x
   => pmap (maybe d (\lam x => x)) (pmap (tget (aOf.fill xs 1 leaf)) (inv (plus-comm 1 i))
-       *> fill-at xs 1 leaf i idp e (transport (\lam z => leN z 4294967296 = true) (inv (plus-comm 1 i)) (leN-trans {suc i} {xs.len} {4294967296} (ltN-to-leN (listAt-bound xs i e)) fits)))
+       *> fill-at xs 1 leaf i idp e (transport (\lam z => z <= 4294967296 = true) (inv (plus-comm 1 i)) (leN-trans {suc i} {xs.len} {4294967296} (ltN-to-leN (listAt-bound xs i e)) fits)))
   \where {
-    \func fill-before {A : \Type} (s : Array A) (k : Nat) (t : Trie A) (m : Nat) (pm : ltN 0 m = true) (mk : ltN m k = true)
+    \func fill-before {A : \Type} (s : Array A) (k : Nat) (t : Trie A) (m : Nat) (pm : 0 < m) (mk : m < k)
       : tget (aOf.fill s k t) m = tget t m \elim s
       | nil => idp
       | c :: s => fill-before s (suc k) _ m pm (ltN-step {m} {k} mk) *> pmap (\lam t => tget t m) (tforce-id _)
                   *> tget-tset-other 64 t k m c (ltN-trans {0} {m} {k} pm mk) pm (eqN-sym {k} {m} *> eqN-ltN {m} {k} mk)
 
-    \func fill-at {A : \Type} (s : Array A) (k : Nat) (t : Trie A) (i : Nat) {x : A} (pk : ltN 0 k = true) (e : listAt s i = just x) (fits : leN (k Nat.+ i) 4294967296 = true)
+    \func fill-at {A : \Type} (s : Array A) (k : Nat) (t : Trie A) (i : Nat) {x : A} (pk : 0 < k) (e : listAt s i = just x) (fits : k Nat.+ i <= 4294967296)
       : tget (aOf.fill s k t) (k Nat.+ i) = just x \elim s, i
       | nil, i => absurd (nothing/=just e)
       | c :: s, 0 => fill-before s (suc k) _ k pk (ltN-suc k) *> pmap (\lam t => tget t k) (tforce-id _) *> tget-tset-same 64 t k c (trie-fits-64 fits) pk *> e
-      | c :: s, suc i => pmap (tget _) (inv (plus-suc-l k i)) *> fill-at s (suc k) _ i idp e (transport (\lam z => leN z 4294967296 = true) (inv (plus-suc-l k i)) fits)
+      | c :: s, suc i => pmap (tget _) (inv (plus-suc-l k i)) *> fill-at s (suc k) _ i idp e (transport (\lam z => z <= 4294967296 = true) (inv (plus-suc-l k i)) fits)
   }
 
 -- | `xs.add(x)`, and then `xs.removeAt(xs.size - 1)`.
@@ -586,14 +586,14 @@
       : untied.plain (mapPut.grown key cap own x old size) = true
       => \case ownBuckets.find own (entryHash x Nat.mod cap) \as o \return
            untied.plain (\case o \with {
-             | nothing => if (leN 8 (mapPut.in-bucket cap (entryHash x Nat.mod cap) old))
-                 (if (ltN cap 64) (mapPut.fitted (2 Nat.* cap) (ownBuckets.split cap own) size)
+             | nothing => if (8 <= mapPut.in-bucket cap (entryHash x Nat.mod cap) old)
+                 (if (cap < 64) (mapPut.fitted (2 Nat.* cap) (ownBuckets.split cap own) size)
                    (mapPut.joined key cap own (entryHash x Nat.mod cap) x (mapPut.members cap (entryHash x Nat.mod cap) old) rbEmpty size))
                  (mapPut.fitted cap own size)
              | just (ownBucket _ b slots tree) => mapPut.joined key cap own b x slots tree size
            }) = true \with {
-           | nothing => if-cases {Order K} {\lam o => untied.plain o = true} (leN 8 (mapPut.in-bucket cap (entryHash x Nat.mod cap) old))
-               (\lam _ => if-cases {Order K} {\lam o => untied.plain o = true} (ltN cap 64) (\lam _ => fitted (2 Nat.* cap) (ownBuckets.split cap own) size)
+           | nothing => if-cases {Order K} {\lam o => untied.plain o = true} (8 <= mapPut.in-bucket cap (entryHash x Nat.mod cap) old)
+               (\lam _ => if-cases {Order K} {\lam o => untied.plain o = true} (cap < 64) (\lam _ => fitted (2 Nat.* cap) (ownBuckets.split cap own) size)
                   (\lam _ => joined c cap own (entryHash x Nat.mod cap) x (mapPut.members cap (entryHash x Nat.mod cap) old) rbEmpty size))
                (\lam _ => fitted cap own size)
            | just (ownBucket _ b slots tree) => joined c cap own b x slots tree size
@@ -604,7 +604,7 @@
 
     \func joined {K : \Type} {key : Key K} (c : comparable key = true) (cap : Nat) (own : Array (OwnBucket K)) (b : Nat) (x : Entry K (\Sigma)) (slots : Array (Entry K (\Sigma))) (tree : RbTree K) (size : Nat)
       : untied.plain (mapPut.joined key cap own b x slots tree size) = true \elim tree
-      | rbEmpty => if-cases {Order K} {\lam o => untied.plain o = true} (leN 8 slots.len)
+      | rbEmpty => if-cases {Order K} {\lam o => untied.plain o = true} (8 <= slots.len)
           (\lam _ => if-cases {Order K} {\lam o => untied.plain o = true} (mapPut.has-tie key (listAdd slots x))
              (\lam q => absurd (false/=true (inv (no-tie c (listAdd slots x)) *> q))) (\lam _ => fitted cap _ size))
           (\lam _ => fitted cap _ size)
@@ -612,7 +612,7 @@
           (\lam q => absurd (false/=true (inv (no-tie-with c x slots) *> q))) (\lam _ => fitted cap _ size)
 
     \func no-tie-with {K : \Type} {key : Key K} (c : comparable key = true) (x : Entry K (\Sigma)) (slots : Array (Entry K (\Sigma))) : mapPut.has-tie-with key x slots = false
-      => pmap (\lam b => b and listHas (\lam (a b : Entry K (\Sigma)) => eqN (entryHash a) (entryHash b)) slots x) (not-true c)
+      => pmap (\lam b => b and listHas (\lam (a b : Entry K (\Sigma)) => entryHash a == entryHash b) slots x) (not-true c)
 
     \func no-tie {K : \Type} {key : Key K} (c : comparable key = true) (slots : Array (Entry K (\Sigma))) : mapPut.has-tie key slots = false \elim slots
       | nil => idp
@@ -631,11 +631,11 @@
       | hashed _ _ => idp
       | tied => t
 
-\func mapPut-len {K V : \Type} (key : Key K) (m : KMap K V) (k : K) (v : V) : leN (DArray.len {mapEntries (mapPut key m k v)}) (suc (DArray.len {mapEntries m})) = true
-  => if-cases {KMap K V} {\lam m' => leN (DArray.len {mapEntries m'}) (suc (DArray.len {mapEntries m})) = true} (mapHas key m k)
-       (\lam _ => transport (\lam z => leN z (suc (DArray.len {mapEntries m})) = true) (inv (replace-len (mapEntries m))) (leN-of-ltN (ltN-suc (DArray.len {mapEntries m}))))
+\func mapPut-len {K V : \Type} (key : Key K) (m : KMap K V) (k : K) (v : V) : DArray.len {mapEntries (mapPut key m k v)} <= suc (DArray.len {mapEntries m})
+  => if-cases {KMap K V} {\lam m' => DArray.len {mapEntries m'} <= suc (DArray.len {mapEntries m}) = true} (mapHas key m k)
+       (\lam _ => transport (\lam z => z <= suc (DArray.len {mapEntries m}) = true) (inv (replace-len (mapEntries m))) (leN-of-ltN (ltN-suc (DArray.len {mapEntries m}))))
        (\lam _ => \let a => added-entries key m k v
-                  \in transport (\lam z => leN z (suc (DArray.len {mapEntries m})) = true) (inv (pmap (\lam (es : Array (Entry K V)) => es.len) a.2 *> listAdd-len (mapEntries m) (mkEntry a.1 k v))) (leN-refl {suc (DArray.len {mapEntries m})}))
+                  \in transport (\lam z => z <= suc (DArray.len {mapEntries m}) = true) (inv (pmap (\lam (es : Array (Entry K V)) => es.len) a.2 *> listAdd-len (mapEntries m) (mkEntry a.1 k v))) (leN-refl {suc (DArray.len {mapEntries m})}))
   \where
     \func replace-len {K V : \Type} {key : Key K} {k : K} {v : V} (es : Array (Entry K V)) : DArray.len {mapPut.replace-value (keyEq key) es k v} = {Nat} es.len \elim es
       | nil => idp
@@ -808,11 +808,11 @@
 -- | The number of elements of a set, and of entries of a map
 \func entry-count {K V : \Type} (m : KMap K V) : Nat => DArray.len {mapEntries m}
 
-\func setAdd-count {A : \Type} (key : Key A) (s : KSet A) (x : A) : leN (entry-count (setAdd key s x)) (suc (entry-count s)) = true
-  => if-cases {KSet A} {\lam s' => leN (entry-count s') (suc (entry-count s)) = true} (setHas key s x)
+\func setAdd-count {A : \Type} (key : Key A) (s : KSet A) (x : A) : entry-count (setAdd key s x) <= suc (entry-count s)
+  => if-cases {KSet A} {\lam s' => entry-count s' <= suc (entry-count s) = true} (setHas key s x)
        (\lam _ => leN-suc {entry-count s})
        (\lam _ => \let a => added-entries key s x ()
-                  \in transport (\lam z => leN z (suc (entry-count s)) = true) (inv (pmap (\lam (es : Array (Entry A (\Sigma))) => es.len) a.2 *> listAdd-len (mapEntries s) (mkEntry a.1 x ())))
+                  \in transport (\lam z => z <= suc (entry-count s) = true) (inv (pmap (\lam (es : Array (Entry A (\Sigma))) => es.len) a.2 *> listAdd-len (mapEntries s) (mkEntry a.1 x ())))
                         (leN-refl {suc (entry-count s)}))
 
 \func setRemove-count {A : \Type} (key : Key A) (s : KSet A) (x : A) (h : setHas key s x = true) : suc (entry-count (setRemove key s x)) = entry-count s
@@ -848,44 +848,44 @@
   | nil => u
   | x :: xs => setAddAll-unique key L (setAdd key s x) xs (unique-setAdd key L s x u)
 
-\func setAddAll-count {A : \Type} (key : Key A) (s : KSet A) (xs : Array A) : leN (entry-count (setAddAll key s xs)) (entry-count s Nat.+ xs.len) = true \elim xs
+\func setAddAll-count {A : \Type} (key : Key A) (s : KSet A) (xs : Array A) : entry-count (setAddAll key s xs) <= entry-count s Nat.+ xs.len \elim xs
   | nil => leN-refl {entry-count s}
   | x :: xs => leN-trans {entry-count (setAddAll key (setAdd key s x) xs)} {entry-count (setAdd key s x) Nat.+ xs.len} {suc (entry-count s Nat.+ xs.len)}
       (setAddAll-count key (setAdd key s x) xs)
-      (transport (\lam z => leN (entry-count (setAdd key s x) Nat.+ xs.len) z = true) (plus-suc-l (entry-count s) xs.len)
+      (transport (\lam z => entry-count (setAdd key s x) Nat.+ xs.len <= z = true) (plus-suc-l (entry-count s) xs.len)
         (leN-plus {entry-count (setAdd key s x)} {suc (entry-count s)} {xs.len} {xs.len} (setAdd-count key s x) (leN-refl {xs.len})))
 
 -- | What `for (c in a..b)` over characters goes through: `n` characters from `a` on, each once.
-\func chars-from-in (a n : Nat) (x : Char16) (p : leN a x = true) (q : ltN x (a Nat.+ n) = true) : InList x (charRange.chars-from a n) \elim n
+\func chars-from-in (a n : Nat) (x : Char16) (p : a <= x) (q : x < a Nat.+ n) : InList x (charRange.chars-from a n) \elim n
   | 0 => absurd (false/=true (inv (leN-elim {a} {x} p) *> q))
-  | suc n => \case eqN a x \as b, idp : eqN a x = b \with {
-    | true, e => in-head (fin-eqN {65536} {a Nat.mod 65536} {x} (transport (\lam z => eqN (z Nat.mod 65536) x = true) (inv (eqN-eq e))
-        (transport (\lam z => eqN z x = true) (inv (mod-small {x} {65536} (fin-lt x))) (eqN-refl {x}))))
-    | false, e => in-tail (chars-from-in (suc a) n x (ltN-to-leN (leN-neq-lt p e)) (transport (\lam z => ltN x z = true) (inv (plus-suc-l a n)) q))
+  | suc n => \case a == x \as b, idp : a == x = b \with {
+    | true, e => in-head (fin-eqN {65536} {a Nat.mod 65536} {x} (transport (\lam z => z Nat.mod 65536 == x = true) (inv (eqN-eq e))
+        (transport (\lam z => z == x = true) (inv (mod-small {x} {65536} (fin-lt x))) (eqN-refl {x}))))
+    | false, e => in-tail (chars-from-in (suc a) n x (ltN-to-leN (leN-neq-lt p e)) (transport (\lam z => x < z = true) (inv (plus-suc-l a n)) q))
   }
 
-\func chars-from-low (a n : Nat) (fits : leN (a Nat.+ n) 65536 = true) (x : Char16) (i : InList x (charRange.chars-from a n)) : leN a x = true \elim n, i
-  | suc n, in-head e => transport (\lam (z : Nat) => leN a z = true) (inv (mod-small {a} {65536} (leN-ltN-trans {a} {a Nat.+ n} {65536} (leN-plus-r {a} {n}) (leN-to-ltN {a Nat.+ n} {65536} fits))) *> pmap (\lam (z : Char16) => (z : Nat)) e) (leN-refl {a})
-  | suc n, in-tail i => leN-trans {a} {suc a} {x} (leN-suc {a}) (chars-from-low (suc a) n (transport (\lam z => leN z 65536 = true) (inv (plus-suc-l a n)) fits) x i)
+\func chars-from-low (a n : Nat) (fits : a Nat.+ n <= 65536) (x : Char16) (i : InList x (charRange.chars-from a n)) : a <= x \elim n, i
+  | suc n, in-head e => transport (\lam (z : Nat) => a <= z = true) (inv (mod-small {a} {65536} (leN-ltN-trans {a} {a Nat.+ n} {65536} (leN-plus-r {a} {n}) (leN-to-ltN {a Nat.+ n} {65536} fits))) *> pmap (\lam (z : Char16) => (z : Nat)) e) (leN-refl {a})
+  | suc n, in-tail i => leN-trans {a} {suc a} {x} (leN-suc {a}) (chars-from-low (suc a) n (transport (\lam z => z <= 65536 = true) (inv (plus-suc-l a n)) fits) x i)
 
-\func chars-from-distinct (a n : Nat) (fits : leN (a Nat.+ n) 65536 = true) : Distinct (charRange.chars-from a n) \elim n
+\func chars-from-distinct (a n : Nat) (fits : a Nat.+ n <= 65536) : Distinct (charRange.chars-from a n) \elim n
   | 0 => distinct-nil
-  | suc n => \let | fits' : leN (suc a Nat.+ n) 65536 = true => transport (\lam z => leN z 65536 = true) (inv (plus-suc-l a n)) fits
+  | suc n => \let | fits' : suc a Nat.+ n <= 65536 => transport (\lam z => z <= 65536 = true) (inv (plus-suc-l a n)) fits
                   | v : (a Nat.mod 65536) = {Nat} a => mod-small {a} {65536} (leN-ltN-trans {a} {a Nat.+ n} {65536} (leN-plus-r {a} {n}) (leN-to-ltN {a Nat.+ n} {65536} fits))
-             \in distinct-cons (\lam i => false/=true (inv (ltN-irrefl {a}) *> leN-to-ltN {a} {a} (transport (\lam z => leN (suc a) z = true) v (chars-from-low (suc a) n fits' (a Nat.mod 65536) i))))
+             \in distinct-cons (\lam i => false/=true (inv (ltN-irrefl {a}) *> leN-to-ltN {a} {a} (transport (\lam z => suc a <= z = true) v (chars-from-low (suc a) n fits' (a Nat.mod 65536) i))))
                    (chars-from-distinct (suc a) n fits')
 
 -- | `for (c in a..b)` with enough fuel: it goes through each character from `a` to `b`, once.
-\func charRangeR-ok {fuel : Nat} {a b : Char16} (enough : ltN (natSub (suc b) a) fuel = true) (ab : leN a b = true)
-  : Returns {Array Char16} (\lam cs => \Sigma (Distinct cs) (\Pi (x : Char16) -> leN a x = true -> leN x b = true -> InList x cs)) (charRangeR fuel a b) \elim fuel
+\func charRangeR-ok {fuel : Nat} {a b : Char16} (enough : natSub (suc b) a < fuel) (ab : a <= b)
+  : Returns {Array Char16} (\lam cs => \Sigma (Distinct cs) (\Pi (x : Char16) -> a <= x = true -> x <= b = true -> InList x cs)) (charRangeR fuel a b) \elim fuel
   | 0 => absurd (false/=true (inv (ltN-0-right {natSub (suc b) a}) *> enough))
   | suc fuel =>
       \let | n : Nat => natSub (suc b) a
            | sum : a Nat.+ n = suc b => plus-natSub {suc b} {a} (leN-step ab)
       \in returns-if-true (ltN-leN-pred {n} {suc fuel} {fuel} enough (leN-refl {suc fuel}))
             (charRange a b, idp,
-             (chars-from-distinct a n (transport (\lam z => leN z 65536 = true) (inv sum) (ltN-to-leN {b} {65536} (fin-lt b))),
-              \lam x p q => chars-from-in a n x p (transport (\lam z => ltN x z = true) (inv sum) (leN-ltN-trans {x} {b} {suc b} q (ltN-suc b)))))
+             (chars-from-distinct a n (transport (\lam z => z <= 65536 = true) (inv sum) (ltN-to-leN {b} {65536} (fin-lt b))),
+              \lam x p q => chars-from-in a n x p (transport (\lam z => x < z = true) (inv sum) (leN-ltN-trans {x} {b} {suc b} q (ltN-suc b)))))
 
 -- | Moving the first of the elements still to come to the end of the others.
 \func listAdd-move {A : \Type} (xs : Array A) (y : A) (ys : Array A) : listAddAll (listAdd xs y) ys = listAddAll xs (y :: ys)
@@ -954,7 +954,7 @@
 -- | A list sorted by an order `le` is ascending.
 \func sort-ascending {A : \Type} (le : A -> A -> Bool) (total : \Pi (x y : A) -> le x y = false -> le y x = true)
   (trans : \Pi (x y z : A) -> le x y = true -> le y z = true -> le x z = true)
-  (xs : Array A) (i j : Nat) (ij : ltN i j = true) {x y : A} (e : listAt (listSort le xs) i = just x) (e' : listAt (listSort le xs) j = just y) : le x y = true
+  (xs : Array A) (i j : Nat) (ij : i < j) {x y : A} (e : listAt (listSort le xs) i = just x) (e' : listAt (listSort le xs) j = just y) : le x y = true
   => at (listSort le xs) (ascending xs) i j ij e e'
   \where {
     \func From (x : A) (ys : Array A) : \Type => \Pi (i : Nat) (y : A) -> listAt ys i = just y -> le x y = true
@@ -965,7 +965,7 @@
 
     \func just-eq {a b : A} (e : just a = just b) : a = b => pmap (maybe a (\lam z => z)) e
 
-    \func at (ys : Array A) (S : Ascending ys) (i j : Nat) (ij : ltN i j = true) {x y : A} (e : listAt ys i = just x) (e' : listAt ys j = just y) : le x y = true \elim ys, S, i, j
+    \func at (ys : Array A) (S : Ascending ys) (i j : Nat) (ij : i < j) {x y : A} (e : listAt ys i = just x) (e' : listAt ys j = just y) : le x y = true \elim ys, S, i, j
       | nil, _, i, _ => absurd (nothing/=just e)
       | _ :: _, _, i, 0 => absurd (false/=true (inv (ltN-0-right {i}) *> ij))
       | z :: ys, ascending-cons F S, 0, suc j => transport (\lam z => le z y = true) (just-eq e) (F j y e')
@@ -996,40 +996,40 @@
       | 0 => idp
       | suc n => pmap suc (from (suc i) n)
 
-\func listOfArr-at {A : \Type} (xs : Arr A) (j : Nat) (p : ltN j (alen xs) = true) : listAt (listOfArr xs) j = just (nth xs j)
+\func listOfArr-at {A : \Type} (xs : Arr A) (j : Nat) (p : j < alen xs) : listAt (listOfArr xs) j = just (nth xs j)
   => from 0 (alen xs) j p *> pmap (\lam i => just (nth xs i)) (plus-0-l j)
   \where
-    \func from (i n j : Nat) (p : ltN j n = true) : listAt (listOfArr.elements-from xs i n) j = just (nth xs (i Nat.+ j)) \elim n, j
+    \func from (i n j : Nat) (p : j < n) : listAt (listOfArr.elements-from xs i n) j = just (nth xs (i Nat.+ j)) \elim n, j
       | 0, j => absurd (false/=true (inv (ltN-0-right {j}) *> p))
       | suc n, 0 => idp
       | suc n, suc j => from (suc i) n j p *> pmap (\lam i => just (nth xs i)) (plus-suc-l i j)
 
 -- | `xs.sort()`: the element at `i` before is at `there i` after, the one at `i` after was at `back i` before, and the
 -- elements are ascending.
-\func aSort-permutes {A : \Type} (d : A) (le : A -> A -> Bool) (xs : Arr A) (fits : leN (alen xs) 4294967296 = true)
+\func aSort-permutes {A : \Type} (d : A) (le : A -> A -> Bool) (xs : Arr A) (fits : alen xs <= 4294967296)
   : \Sigma (alen (aSort d le xs) = alen xs)
-           (there : Nat -> Nat) (\Pi (i : Nat) -> ltN i (alen xs) = true -> \Sigma (ltN (there i) (alen xs) = true) (nth (aSort d le xs) (there i) = nth xs i)) (\Pi (i j : Nat) -> there i = there j -> i = j)
-           (back : Nat -> Nat) (\Pi (i : Nat) -> ltN i (alen xs) = true -> \Sigma (ltN (back i) (alen xs) = true) (nth (aSort d le xs) i = nth xs (back i))) (\Pi (i j : Nat) -> back i = back j -> i = j)
+           (there : Nat -> Nat) (\Pi (i : Nat) -> i < alen xs -> \Sigma (there i < alen xs) (nth (aSort d le xs) (there i) = nth xs i)) (\Pi (i j : Nat) -> there i = there j -> i = j)
+           (back : Nat -> Nat) (\Pi (i : Nat) -> i < alen xs -> \Sigma (back i < alen xs) (nth (aSort d le xs) i = nth xs (back i))) (\Pi (i j : Nat) -> back i = back j -> i = j)
   => \let | E => embeds-sort le (listOfArr xs)
      \in (len, E.1.1, \lam i p => \let e => E.1.2 i (nth xs i) (listOfArr-at xs i p)
-                                 \in (transport (\lam z => ltN (E.1.1 i) z = true) len (listAt-bound (listSort le (listOfArr xs)) (E.1.1 i) e), at (E.1.1 i) e), E.1.3,
-          E.2.1, \lam i p => \let | r => listAt-in (listSort le (listOfArr xs)) i (transport (\lam z => ltN i z = true) (inv len) p)
+                                 \in (transport (\lam z => E.1.1 i < z = true) len (listAt-bound (listSort le (listOfArr xs)) (E.1.1 i) e), at (E.1.1 i) e), E.1.3,
+          E.2.1, \lam i p => \let | r => listAt-in (listSort le (listOfArr xs)) i (transport (\lam z => i < z = true) (inv len) p)
                                   | e => E.2.2 i r.1 r.2
-                                  | b : ltN (E.2.1 i) (alen xs) = true => transport (\lam z => ltN (E.2.1 i) z = true) (listOfArr-len xs) (listAt-bound (listOfArr xs) (E.2.1 i) e)
+                                  | b : E.2.1 i < alen xs => transport (\lam z => E.2.1 i < z = true) (listOfArr-len xs) (listAt-bound (listOfArr xs) (E.2.1 i) e)
                              \in (b, at i r.2 *> pmap (maybe r.1 (\lam z => z)) (inv e *> listOfArr-at xs (E.2.1 i) b)), E.2.3)
   \where {
     \func len : DArray.len {listSort le (listOfArr xs)} = {Nat} alen xs => listSort-len le (listOfArr xs) *> listOfArr-len xs
 
     \func at (i : Nat) {x : A} (e : listAt (listSort le (listOfArr xs)) i = just x) : nth (aSort d le xs) i = x
-      => aOf-at d (listSort le (listOfArr xs)) i e (transport (\lam z => leN z 4294967296 = true) (inv len) fits)
+      => aOf-at d (listSort le (listOfArr xs)) i e (transport (\lam z => z <= 4294967296 = true) (inv len) fits)
   }
 
 \func aSort-ascending {A : \Type} (d : A) (le : A -> A -> Bool) (total : \Pi (x y : A) -> le x y = false -> le y x = true)
   (trans : \Pi (x y z : A) -> le x y = true -> le y z = true -> le x z = true)
-  (xs : Arr A) (fits : leN (alen xs) 4294967296 = true) (i j : Nat) (ij : ltN i j = true) (jn : ltN j (alen xs) = true) : le (nth (aSort d le xs) i) (nth (aSort d le xs) j) = true
+  (xs : Arr A) (fits : alen xs <= 4294967296) (i j : Nat) (ij : i < j) (jn : j < alen xs) : le (nth (aSort d le xs) i) (nth (aSort d le xs) j) = true
   => \let | l => listSort le (listOfArr xs)
-          | fits' : leN l.len 4294967296 = true => transport (\lam z => leN z 4294967296 = true) (inv (aSort-permutes d le xs fits).1) fits
-          | bound {k : Nat} (p : ltN k (alen xs) = true) : ltN k l.len = true => transport (\lam z => ltN k z = true) (inv (aSort-permutes d le xs fits).1) p
+          | fits' : l.len <= 4294967296 => transport (\lam z => z <= 4294967296 = true) (inv (aSort-permutes d le xs fits).1) fits
+          | bound {k : Nat} (p : k < alen xs) : k < l.len => transport (\lam z => k < z = true) (inv (aSort-permutes d le xs fits).1) p
           | x => listAt-in l i (bound (ltN-trans {i} {j} {alen xs} ij jn)) | y => listAt-in l j (bound jn)
      \in transport (\lam z => le z (nth (aSort d le xs) j) = true) (inv (aOf-at d l i x.2 fits'))
            (transport (\lam z => le x.1 z = true) (inv (aOf-at d l j y.2 fits')) (sort-ascending le total trans (listOfArr xs) i j ij x.2 y.2))

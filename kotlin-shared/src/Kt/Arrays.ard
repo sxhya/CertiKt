@@ -68,12 +68,12 @@
 \func arr-cell (k : ArrKind) (es : Trie Val) (i : Nat) : Val => maybe (defaultVal k) (\lam v => v) (tget es (suc i))
 
 \func arrGet-at {A : \Type} {c : Codec A} {r : Ref} {i : Int32} {h : Heap} {k : ArrKind} {n : Nat} {es : Trie Val} {a : A}
-  (o : getObj h r = just (oArr k n es)) (b : ltN i n = true) (d : c.dec (arr-cell k es i) = just a)
+  (o : getObj h r = just (oArr k n es)) (b : i < n) (d : c.dec (arr-cell k es i) = just a)
   : arrGet c r i h = ok a h
   => pmap (\lam o' => arrGet.at c i o' h) o *> pmap (\lam b' => arrGet.inBounds c i k es b' h) b *> pmap (\lam m => decoded m h) d
 
 \func arrSet-at {A : \Type} {c : Codec A} {r : Ref} {i : Int32} {a : A} {h : Heap} {k : ArrKind} {n : Nat} {es : Trie Val}
-  (o : getObj h r = just (oArr k n es)) (b : ltN i n = true)
+  (o : getObj h r = just (oArr k n es)) (b : i < n)
   : arrSet c r i a h = okH () (putObj h r (oArr k n (tset es (suc i) (c.enc a))))
   => pmap (\lam o' => arrSet.at c r i a o' h) o *> pmap (\lam b' => arrSet.inBounds c r i a k n es b' h) b
 
@@ -95,11 +95,11 @@
   => pmap (\lam b => newArrayOf.sized k n v b h) p
 
 -- | Every element of `IntArray(m) { v }` is `v`.
-\func newArrayOf-cell {k : ArrKind} (v : Val) (m j : Nat) (lt : ltN j m = true) (mb : leN m 4294967296 = true)
+\func newArrayOf-cell {k : ArrKind} (v : Val) (m j : Nat) (lt : j < m) (mb : m <= 4294967296)
   : arr-cell k (newArrayOf.fill v 1 m leaf) j = v
   => pmap (maybe (defaultVal k) (\lam w => w))
        (fill-in v m {1} {suc j} leaf idp (leN-suc-suc {0} {j} (leN-0 {j}))
-          (transport (\lam z => ltN (suc j) z = true) (inv (plus-1-l m)) (ltN-suc-suc lt))
+          (transport (\lam z => suc j < z = true) (inv (plus-1-l m)) (ltN-suc-suc lt))
           (ltN-to-leN (ltN-leN-trans lt mb)))
   \where {
     \func fill-step (v : Val) (i c : Nat) (t : Trie Val) : newArrayOf.fill v i (suc c) t = newArrayOf.fill v (suc i) c (tset t i v) \elim t
@@ -107,7 +107,7 @@
       | branch _ _ _ => idp
 
     -- | `fill` leaves the keys below `i` as they are.
-    \func fill-below (v : Val) (c : Nat) {i key : Nat} (t : Trie Val) (pk : ltN 0 key = true) (ki : ltN key i = true)
+    \func fill-below (v : Val) (c : Nat) {i key : Nat} (t : Trie Val) (pk : 0 < key) (ki : key < i)
       : tget (newArrayOf.fill v i c t) key = tget t key \elim c
       | 0 => idp
       | suc c => pmap (\lam z => tget z key) (fill-step v i c t)
@@ -115,25 +115,25 @@
           *> tget-tset-other 64 t i key v (ltN-trans {0} {key} {i} pk ki) pk (eqN-sym {i} {key} *> eqN-ltN ki)
 
     -- | `fill v i c` holds `v` at the keys from `i` below `i + c`.
-    \func fill-in (v : Val) (c : Nat) {i key : Nat} (t : Trie Val) (pi : ltN 0 i = true) (ik : leN i key = true)
-                  (kc : ltN key (i Nat.+ c) = true) (nb : leN key 4294967296 = true)
+    \func fill-in (v : Val) (c : Nat) {i key : Nat} (t : Trie Val) (pi : 0 < i) (ik : i <= key)
+                  (kc : key < i Nat.+ c) (nb : key <= 4294967296)
       : tget (newArrayOf.fill v i c t) key = just v \elim c
       | 0 => absurd (false/=true (inv (leN-elim ik) *> kc))
-      | suc c => pmap (\lam z => tget z key) (fill-step v i c t) *> \case eqN i key \as b, idp : eqN i key = b \with {
+      | suc c => pmap (\lam z => tget z key) (fill-step v i c t) *> \case i == key \as b, idp : i == key = b \with {
         | true, q => \let e : i = key => eqN-eq q
-                    \in fill-below v c {suc i} {key} (tset t i v) (ltN-leN-trans {0} {i} {key} pi ik) (transport (\lam z => ltN key (suc z) = true) (inv e) (ltN-suc key))
+                    \in fill-below v c {suc i} {key} (tset t i v) (ltN-leN-trans {0} {i} {key} pi ik) (transport (\lam z => key < suc z = true) (inv e) (ltN-suc key))
                         *> transport (\lam z => tget (tset t z v) key = just v) (inv e) (tget-tset-same 64 t key v (trie-fits-64 nb) (ltN-leN-trans {0} {i} {key} pi ik))
         | false, q => fill-in v c {suc i} {key} (tset t i v) idp (ltN-to-leN (leN-neq-lt ik q))
-                        (transport (\lam z => ltN key z = true) (inv (plus-suc-l i c)) kc) nb
+                        (transport (\lam z => key < z = true) (inv (plus-suc-l i c)) kc) nb
       }
   }
 
 -- | Reading a slot after setting one.
-\func arr-cell-tset-same (k : ArrKind) (es : Trie Val) (i : Nat) (v : Val) (nb : leN (suc i) 4294967296 = true)
+\func arr-cell-tset-same (k : ArrKind) (es : Trie Val) (i : Nat) (v : Val) (nb : suc i <= 4294967296)
   : arr-cell k (tset es (suc i) v) i = v
   => pmap (maybe (defaultVal k) (\lam v => v)) (tget-tset-same 64 es (suc i) v (trie-fits-64 nb) idp)
 
-\func arr-cell-tset-other (k : ArrKind) (es : Trie Val) (i j : Nat) (v : Val) (ne : eqN i j = false)
+\func arr-cell-tset-other (k : ArrKind) (es : Trie Val) (i j : Nat) (v : Val) (ne : i == j = false)
   : arr-cell k (tset es (suc i) v) j = arr-cell k es j
   => pmap (maybe (defaultVal k) (\lam v => v)) (tget-tset-other 64 es (suc i) (suc j) v idp idp ne)
 
@@ -169,8 +169,8 @@
       | just v => pmap val-int c
 
 -- | A slot of a value copied to the heap with `thaw` reads as the value's element.
-\func thaw-cell {A : \Type} (c : Codec A) (k : ArrKind) (d : A) (n : Nat) (es : Trie A) (i : Nat) (lt : ltN i n = true)
-  (nb : leN n 4294967296 = true) (same : thaw.sameVal (c.enc d) (defaultVal k) = true -> c.enc d = defaultVal k)
+\func thaw-cell {A : \Type} (c : Codec A) (k : ArrKind) (d : A) (n : Nat) (es : Trie A) (i : Nat) (lt : i < n)
+  (nb : n <= 4294967296) (same : thaw.sameVal (c.enc d) (defaultVal k) = true -> c.enc d = defaultVal k)
   : arr-cell k (thaw.elems c k d n es) i = c.enc (nth (arr d n es) i)
   => if-cases {_} {\lam T => maybe (defaultVal k) (\lam v => v) (tget T (suc i)) = c.enc (maybe d (\lam x => x) (tget es (suc i)))}
        (thaw.sameVal (c.enc d) (defaultVal k))
@@ -182,10 +182,10 @@
       | nothing => inv e
       | just a => idp
 
-    \func stored-get {A : \Type} (c : Codec A) (d : A) (es : Trie A) (n i : Nat) (lt : ltN i n = true) (nb : leN n 4294967296 = true)
+    \func stored-get {A : \Type} (c : Codec A) (d : A) (es : Trie A) (n i : Nat) (lt : i < n) (nb : n <= 4294967296)
       : tget (thaw.stored c d n es) (suc i) = just (c.enc (maybe d (\lam x => x) (tget es (suc i)))) \elim n
       | 0 => absurd (false/=true (inv (ltN-0-right {i}) *> lt))
-      | suc n => tget-tforce _ _ *> \case eqN i n \as b, idp : eqN i n = b \with {
+      | suc n => tget-tforce _ _ *> \case i == n \as b, idp : i == n = b \with {
         | true, q => transport (\lam z => tget (tset (thaw.stored c d n es) (suc n) (c.enc (maybe d (\lam x => x) (tget es (suc n))))) (suc z)
                                           = just (c.enc (maybe d (\lam x => x) (tget es (suc z)))))
                        (inv (eqN-eq q)) (tget-tset-same 64 _ (suc n) _ (trie-fits-64 {suc n} nb) idp)
@@ -194,7 +194,7 @@
       }
   }
 
-\func fin-eqN {n : Nat} {x y : Fin n} (e : eqN x y = true) : x = y \elim n, x, y
+\func fin-eqN {n : Nat} {x y : Fin n} (e : x == y) : x = y \elim n, x, y
   | suc n, 0, 0 => idp
   | suc n, suc x, suc y => pmap (\lam (z : Fin n) => suc z) (fin-eqN {n} {x} {y} e)
   | suc n, 0, suc y => absurd (false/=true e)
@@ -210,7 +210,7 @@
 \func heap2 (o0 o1 : Obj) : Heap => heap 2 (branch (just o0) (branch (just o1) leaf leaf) leaf)
 
 -- | `a[i] = v` on the array at reference 1, in bounds, with the stored object as `heap2` states it.
-\func arrSet-heap2 (o0 : Obj) (k : ArrKind) (m : Nat) (rs : Trie Val) {A : \Type} (c : Codec A) (i : Int32) (v : A) (b : ltN i m = true)
+\func arrSet-heap2 (o0 : Obj) (k : ArrKind) (m : Nat) (rs : Trie Val) {A : \Type} (c : Codec A) (i : Int32) (v : A) (b : i < m)
   : arrSet c 1 i v (heap2 o0 (oArr k m rs)) = ok () (heap2 o0 (oArr k m (tset rs (suc i) (c.enc v))))
   => arrSet-at {A} {c} {1} {i} {v} {heap2 o0 (oArr k m rs)} idp b *> pmap (\lam o => ok () (heap2 o0 o)) (forceObj-arr k m (tset rs (suc i) (c.enc v)))
 
@@ -236,36 +236,36 @@
   => pmap (\lam m => maxFrom f m 1 n) (inv (natMax-0-l {f 0})) *> maxFrom-below f 1 n *> pmap (\lam z => maxBelow z f) (plus-1-l n)
 
 -- | `arrMax`'s fold over slots that hold the small numbers `f j`.
-\func arrMax-from (es : Trie Val) (f : Nat -> Nat) {B lim : Nat} (bb : ltN B 2147483648 = true)
-  (cells : \Pi (j : Nat) -> ltN j lim = true -> arr-cell kInt es j = vInt (mod32 (f j)))
-  (fb : \Pi (j : Nat) -> ltN j lim = true -> leN (f j) B = true)
-  (mx : Int32) (M : Nat) (e : mx = {Nat} M) (mb : leN M B = true) (i c : Nat) (ic : leN (i Nat.+ c) lim = true)
+\func arrMax-from (es : Trie Val) (f : Nat -> Nat) {B lim : Nat} (bb : B < 2147483648)
+  (cells : \Pi (j : Nat) -> j < lim -> arr-cell kInt es j = vInt (mod32 (f j)))
+  (fb : \Pi (j : Nat) -> j < lim -> f j <= B)
+  (mx : Int32) (M : Nat) (e : mx = {Nat} M) (mb : M <= B) (i c : Nat) (ic : i Nat.+ c <= lim)
   : \Sigma (y : Int32) (arrMax.from kInt es (just mx) i c = just y) (y = {Nat} maxFrom f M i c) \elim c
   | 0 => (mx, idp, e)
   | suc c =>
-    \let | il : ltN i lim = true => ltN-leN-trans (ltN-plus-l i c) ic
-         | big : ltN B 4294967296 = true => ltN-trans {B} {2147483648} {4294967296} bb idp
+    \let | il : i < lim => ltN-leN-trans (ltN-plus-l i c) ic
+         | big : B < 4294967296 => ltN-trans {B} {2147483648} {4294967296} bb idp
          | ve : mod32 (f i) = {Nat} f i => mod32-small (leN-ltN-trans (fb i il) big)
          | el : arrMax.element kInt es i = just (mod32 (f i)) => pmap decInt (cells i il)
          | e' : imax mx (mod32 (f i)) = {Nat} natMax M (f i)
-             => imax-small (small-of-le (transport (\lam (z : Nat) => leN z B = true) (inv e) mb) bb)
-                           (small-of-le (transport (\lam (z : Nat) => leN z B = true) (inv ve) (fb i il)) bb)
+             => imax-small (small-of-le (transport (\lam (z : Nat) => z <= B = true) (inv e) mb) bb)
+                           (small-of-le (transport (\lam (z : Nat) => z <= B = true) (inv ve) (fb i il)) bb)
                 *> pmap2 natMax e ve
          | r => arrMax-from es f bb cells fb (imax mx (mod32 (f i))) (natMax M (f i)) e' (natMax-le mb (fb i il)) (suc i) c
-                  (transport (\lam z => leN z lim = true) (inv (plus-suc-l i c)) ic)
+                  (transport (\lam z => z <= lim = true) (inv (plus-suc-l i c)) ic)
     \in (r.1, pmap (\lam z => arrMax.from kInt es (arrMax.larger (just mx) z) (suc i) c) el *> r.2, r.3)
 
 -- | `max()` of a nonempty `IntArray` whose elements are the small numbers `f j`: the largest of them.
 \func arrMax-at {r : Ref} {h : Heap} {m : Nat} {es : Trie Val} (o : getObj h r = just (oArr kInt (suc m) es))
-  (f : Nat -> Nat) {B : Nat} (bb : ltN B 2147483648 = true)
-  (cells : \Pi (j : Nat) -> ltN j (suc m) = true -> arr-cell kInt es j = vInt (mod32 (f j)))
-  (fb : \Pi (j : Nat) -> ltN j (suc m) = true -> leN (f j) B = true)
+  (f : Nat -> Nat) {B : Nat} (bb : B < 2147483648)
+  (cells : \Pi (j : Nat) -> j < suc m -> arr-cell kInt es j = vInt (mod32 (f j)))
+  (fb : \Pi (j : Nat) -> j < suc m -> f j <= B)
   : \Sigma (x : Int32) (arrMax r h = ok x h) (x = {Nat} maxBelow (suc m) f)
-  => \let | big : ltN B 4294967296 = true => ltN-trans {B} {2147483648} {4294967296} bb idp
+  => \let | big : B < 4294967296 => ltN-trans {B} {2147483648} {4294967296} bb idp
           | v0 : mod32 (f 0) = {Nat} f 0 => mod32-small (leN-ltN-trans (fb 0 idp) big)
           | el : arrMax.element kInt es 0 = just (mod32 (f 0)) => pmap decInt (cells 0 idp)
           | R => arrMax-from es f bb cells fb (mod32 (f 0)) (f 0) v0 (fb 0 idp) 1 m
-                   (transport (\lam z => leN z (suc m) = true) (inv (plus-1-l m)) (leN-refl {suc m}))
+                   (transport (\lam z => z <= suc m = true) (inv (plus-1-l m)) (leN-refl {suc m}))
      \in (R.1, pmap (\lam o' => arrMax.at o' h) o *> pmap (\lam z => decoded (arrMax.from kInt es z 1 m) h) el *> pmap (\lam z => decoded z h) R.2,
           R.3 *> maxFrom-start f m)
 
@@ -278,9 +278,9 @@
   (iteration : \Pi (i : Int32) (s : S) (h : Heap) (again : S -> KM R) -> I i true s h
     -> (\Pi (s' : S) (h' : Heap) -> I (iadd i step) (not (ieq i last)) s' h' -> Runs P (again s') h')
     -> Runs P (body i s again) h)
-  (dec : \Pi (i : Int32) (s : S) (h : Heap) -> I i true s h -> ltN (m (iadd i step) (not (ieq i last))) (m i true) = true)
+  (dec : \Pi (i : Int32) (s : S) (h : Heap) -> I i true s h -> m (iadd i step) (not (ieq i last)) < m i true)
   (done : \Pi (i : Int32) (s : S) (h : Heap) -> I i false s h -> Runs P (exit s) h)
-  (fuel : Nat) (i : Int32) (more : Bool) (s : S) (h : Heap) (start : I i more s h) (enough : ltN (m i more) fuel = true)
+  (fuel : Nat) (i : Int32) (more : Bool) (s : S) (h : Heap) (start : I i more s h) (enough : m i more < fuel)
   : Runs P (forProgression fuel i more last step s body exit) h \elim fuel, more
   | 0, more => absurd (false/=true (inv (ltN-0-right {m i more}) *> enough))
   | suc f, false => done i s h start

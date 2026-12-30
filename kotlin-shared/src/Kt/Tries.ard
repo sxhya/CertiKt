@@ -129,37 +129,37 @@
 
 -- Keys
 
-\func mod2-lt (n : Nat) : ltN (n Nat.mod 2) 2 = true => fin-lt (n Nat.mod 2)
+\func mod2-lt (n : Nat) : n Nat.mod 2 < 2 => fin-lt (n Nat.mod 2)
 
 -- | A key of at least 2 has a positive key in its subtrie.
-\func div2-pos (n : Nat) : ltN 0 (suc (suc n) Nat.div 2) = true
+\func div2-pos (n : Nat) : 0 < suc (suc n) Nat.div 2
   => ltN-cases 0 (suc (suc n) Nat.div 2) (\lam lt => lt) (\lam ge =>
        \let | m => suc (suc n)
             | dm : 2 Nat.* (m Nat.div 2) Nat.+ (m Nat.mod 2) = m => Nat.divModProp m 2
             | d0 : m Nat.div 2 = 0 => leN-0-eq ge
             | eq : m Nat.mod 2 = {Nat} m => transport (\lam z => 2 Nat.* z Nat.+ (m Nat.mod 2) = m) d0 dm
-       \in absurd (false/=true (transport (\lam z => ltN z 2 = true) eq (mod2-lt m))))
+       \in absurd (false/=true (transport (\lam z => z < 2 = true) eq (mod2-lt m))))
 
 -- | Keys with the same bit and the same key in the subtrie are equal.
-\func div2-ne {n m : Nat} (ne : eqN n m = false) (pm : n Nat.mod 2 = {Nat} m Nat.mod 2) : eqN (n Nat.div 2) (m Nat.div 2) = false
-  => \case eqN (n Nat.div 2) (m Nat.div 2) \as e, idp : eqN (n Nat.div 2) (m Nat.div 2) = e \with {
+\func div2-ne {n m : Nat} (ne : n == m = false) (pm : n Nat.mod 2 = {Nat} m Nat.mod 2) : n Nat.div 2 == m Nat.div 2 = false
+  => \case n Nat.div 2 == m Nat.div 2 \as e, idp : n Nat.div 2 == m Nat.div 2 = e \with {
     | true, q =>
       \let nm : n = m => inv (Nat.divModProp n 2) *> pmap2 (\lam a b => 2 Nat.* a Nat.+ b) (eqN-eq q) pm *> Nat.divModProp m 2
-      \in absurd (false/=true (inv ne *> transport (\lam z => eqN n z = true) nm (eqN-refl {n})))
+      \in absurd (false/=true (inv ne *> transport (\lam z => n == z = true) nm (eqN-refl {n})))
     | false, q => q
   }
 
-\func div2-mono {a b : Nat} (h : leN a b = true) : leN (a Nat.div 2) (b Nat.div 2) = true
+\func div2-mono {a b : Nat} (h : a <= b) : a Nat.div 2 <= b Nat.div 2
   => ltN-cases (b Nat.div 2) (a Nat.div 2)
        (\lam lt =>
          \let | dma : 2 Nat.* (a Nat.div 2) Nat.+ (a Nat.mod 2) = a => Nat.divModProp a 2
               | dmb : 2 Nat.* (b Nat.div 2) Nat.+ (b Nat.mod 2) = b => Nat.divModProp b 2
-              | scaled : leN (2 Nat.* (b Nat.div 2) Nat.+ 2) (2 Nat.* (a Nat.div 2)) = true => leN-mul-r (ltN-to-leN lt)
-              | b< : ltN b (2 Nat.* (b Nat.div 2) Nat.+ 2) = true
-                  => transport (\lam z => ltN z (2 Nat.* (b Nat.div 2) Nat.+ 2) = true) dmb
+              | scaled : 2 Nat.* (b Nat.div 2) Nat.+ 2 <= 2 Nat.* (a Nat.div 2) => leN-mul-r (ltN-to-leN lt)
+              | b< : b < 2 Nat.* (b Nat.div 2) Nat.+ 2
+                  => transport (\lam z => z < 2 Nat.* (b Nat.div 2) Nat.+ 2 = true) dmb
                        (ltN-plus-left {2 Nat.* (b Nat.div 2)} {b Nat.mod 2} {2} (mod2-lt b))
-              | a>= : leN (2 Nat.* (b Nat.div 2) Nat.+ 2) a = true
-                  => leN-trans scaled (transport (\lam z => leN (2 Nat.* (a Nat.div 2)) z = true) dma (leN-plus-r {2 Nat.* (a Nat.div 2)} {a Nat.mod 2}))
+              | a>= : 2 Nat.* (b Nat.div 2) Nat.+ 2 <= a
+                  => leN-trans scaled (transport (\lam z => 2 Nat.* (a Nat.div 2) <= z = true) dma (leN-plus-r {2 Nat.* (a Nat.div 2)} {a Nat.mod 2}))
          \in absurd (false/=true (inv (leN-elim {a} {b} h) *> ltN-leN-trans b< a>=)))
        (\lam ge => ge)
 
@@ -175,11 +175,11 @@
       | 0 => n
       | suc d => halve d (n Nat.div 2)
 
-    \func halve-mono (d : Nat) {a b : Nat} (h : leN a b = true) : leN (halve d a) (halve d b) = true \elim d
+    \func halve-mono (d : Nat) {a b : Nat} (h : a <= b) : halve d a <= halve d b \elim d
       | 0 => h
       | suc d => halve-mono d (div2-mono h)
 
-    \func of-halve (d n : Nat) (h : leN (halve d n) 1 = true) : trie-fits (suc d) n \elim d
+    \func of-halve (d n : Nat) (h : halve d n <= 1) : trie-fits (suc d) n \elim d
       | 0 => \case \elim n, h \with {
         | 0, _ => ()
         | 1, _ => ()
@@ -193,11 +193,11 @@
   }
 
 -- | Every key up to 2^32 (an array index plus one, or a reference plus one) fits.
-\func trie-fits-64 {n : Nat} (h : leN n 4294967296 = true) : trie-fits 64 n
+\func trie-fits-64 {n : Nat} (h : n <= 4294967296) : trie-fits 64 n
   => trie-fits.of-halve 63 n (leN-trans {trie-fits.halve 63 n} {trie-fits.halve 63 4294967296} {1} (trie-fits.halve-mono 63 h) idp)
 
 -- | `tset` then `tget` at the same key.
-\func tget-tset-same {A : \Type} (d : Nat) (t : Trie A) (n : Nat) (x : A) (f : trie-fits d n) (p : ltN 0 n = true)
+\func tget-tset-same {A : \Type} (d : Nat) (t : Trie A) (n : Nat) (x : A) (f : trie-fits d n) (p : 0 < n)
   : tget (tset' d t n x) n = just x \elim d, n
   | 0, 0 => absurd (false/=true p)
   | 0, suc _ => absurd f
@@ -210,7 +210,7 @@
       *> tget-tset-same d _ (suc (suc n) Nat.div 2) x f (div2-pos n)
 
 -- | `tset` then `tget` at another key.
-\func tget-tset-other {A : \Type} (d : Nat) (t : Trie A) (n m : Nat) (x : A) (pn : ltN 0 n = true) (pm : ltN 0 m = true) (ne : eqN n m = false)
+\func tget-tset-other {A : \Type} (d : Nat) (t : Trie A) (n m : Nat) (x : A) (pn : 0 < n) (pm : 0 < m) (ne : n == m = false)
   : tget (tset' d t n x) m = tget t m \elim d, n, m
   | 0, _, _ => idp
   | suc d, 0, _ => absurd (false/=true pn)

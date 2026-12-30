@@ -30,7 +30,7 @@
 
 \func nothing/=just {A : \Type} {a : A} (p : nothing = just a) : Empty => false/=true (inv (pmap isNothing p))
 
-\func suc/=0 {x : Nat} (p : suc x = 0) : Empty => false/=true (pmap (\lam z => eqN z 0) p)
+\func suc/=0 {x : Nat} (p : suc x = 0) : Empty => false/=true (pmap (\lam z => z == 0) p)
 
 -- Booleans
 
@@ -280,18 +280,18 @@
 
 -- | A call with fuel `f` inside a function run with `suc f`: if the callee's measure is below the
 -- caller's, and the caller's below `suc f`, the callee's is below `f`.
-\func ltN-below {a m f : Nat} (d : ltN a m = true) (e : ltN m (suc f) = true) : ltN a f = true \elim a, m, f
+\func ltN-below {a m f : Nat} (d : a < m) (e : m < suc f) : a < f \elim a, m, f
   | _, 0, _ => absurd (false/=true d)
   | 0, suc _, 0 => absurd (false/=true e)
   | 0, suc _, suc _ => idp
   | suc _, suc _, 0 => absurd (false/=true e)
   | suc a, suc m, suc f => ltN-below {a} {m} {f} d e
 
-\func ltN-suc (n : Nat) : ltN n (suc n) = true \elim n
+\func ltN-suc (n : Nat) : n < suc n \elim n
   | 0 => idp
   | suc n => ltN-suc n
 
-\func ltN-step {a b : Nat} (p : ltN a b = true) : ltN a (suc b) = true \elim a, b
+\func ltN-step {a b : Nat} (p : a < b) : a < suc b \elim a, b
   | _, 0 => absurd (false/=true p)
   | 0, suc _ => idp
   | suc a, suc b => ltN-step {a} {b} p
@@ -332,9 +332,9 @@
       (\lam s' i' run' => forR-sound run' I Q i' iteration done) run
 
 \func loopR-total {S R : \Type} {body : S -> (S -> Result R) -> Result R} {fuel : Nat} {s : S} {o : Result R}
-  (run : loopR fuel s body = o) (I : S -> \Type) (m : S -> Nat) (start : I s) (enough : ltN (m s) fuel = true)
+  (run : loopR fuel s body = o) (I : S -> \Type) (m : S -> Nat) (start : I s) (enough : m s < fuel)
   (step : \Pi (s : S) (again : S -> Result R) {o' : Result R} -> I s
-    -> (\Pi (s' : S) {o'' : Result R} -> I s' -> ltN (m s') (m s) = true -> again s' = o'' -> isOkR o'' = true)
+    -> (\Pi (s' : S) {o'' : Result R} -> I s' -> m s' < m s -> again s' = o'' -> isOkR o'' = true)
     -> body s again = o' -> isOkR o' = true)
   : isOkR o = true \elim fuel
   | 0 => absurd (false/=true enough)
@@ -343,10 +343,10 @@
 \func forR-total {S R : \Type} {body : Int32 -> S -> (S -> Result R) -> Result R} {exit : S -> Result R}
   {fuel : Nat} {i : Int32} {more : Bool} {last step : Int32} {s : S} {o : Result R}
   (run : forProgressionR fuel i more last step s body exit = o)
-  (I : Int32 -> Bool -> S -> \Type) (m : Int32 -> Bool -> S -> Nat) (start : I i more s) (enough : ltN (m i more s) fuel = true)
+  (I : Int32 -> Bool -> S -> \Type) (m : Int32 -> Bool -> S -> Nat) (start : I i more s) (enough : m i more s < fuel)
   (iteration : \Pi (i : Int32) (s : S) (again : S -> Result R) {o' : Result R} -> I i true s
     -> (\Pi (s' : S) {o'' : Result R} -> I (iadd i step) (not (ieq i last)) s'
-         -> ltN (m (iadd i step) (not (ieq i last)) s') (m i true s) = true -> again s' = o'' -> isOkR o'' = true)
+         -> m (iadd i step) (not (ieq i last)) s' < m i true s -> again s' = o'' -> isOkR o'' = true)
     -> body i s again = o' -> isOkR o' = true)
   (done : \Pi (i : Int32) (s : S) {o' : Result R} -> I i false s -> exit s = o' -> isOkR o' = true)
   : isOkR o = true \elim fuel, more
@@ -358,50 +358,50 @@
 -- | A normal run of an array read and what follows: the index was in bounds, and the run goes on
 -- with the element.
 \func aGetR-step {A B : \Type} {xs : Arr A} {i : Int32} {k : A -> Result B} {r : B}
-  (e : (aGet xs i >>=R k) = rOk r) : \Sigma (ltN i (alen xs) = true) (k (nth xs i) = rOk r)
-  => \case ltN i (alen xs) \as b, idp : ltN i (alen xs) = b \with {
+  (e : (aGet xs i >>=R k) = rOk r) : \Sigma (i < alen xs) (k (nth xs i) = rOk r)
+  => \case i < alen xs \as b, idp : i < alen xs = b \with {
     | true, q => (q, transport (\lam c => (aGetIf xs i c >>=R k) = rOk r) q e)
     | false, q => absurd (notOkR (transport (\lam c => (aGetIf xs i c >>=R k) = rOk r) q e) idp)
   }
 
 -- | An array read whose index is in bounds goes on with the element.
 \func aGetR-total {A B : \Type} {xs : Arr A} {i : Int32} {k : A -> Result B} {o : Result B}
-  (q : ltN i (alen xs) = true) (e : (aGet xs i >>=R k) = o) : k (nth xs i) = o
+  (q : i < alen xs) (e : (aGet xs i >>=R k) = o) : k (nth xs i) = o
   => transport (\lam c => (aGetIf xs i c >>=R k) = o) q e
 
 -- | A run that goes on after an array write wrote in bounds, and goes on with the changed array.
 \func aSetR-step {A B : \Type} {xs : Arr A} {i : Int32} {v : A} {k : Arr A -> Result B} {r : B}
-  (e : (aSet xs i v >>=R k) = rOk r) : \Sigma (ltN i (alen xs) = true) (k (aset xs i v) = rOk r)
-  => \case ltN i (alen xs) \as b, idp : ltN i (alen xs) = b \with {
+  (e : (aSet xs i v >>=R k) = rOk r) : \Sigma (i < alen xs) (k (aset xs i v) = rOk r)
+  => \case i < alen xs \as b, idp : i < alen xs = b \with {
     | true, q => (q, transport (\lam c => (aSetIf xs i v c >>=R k) = rOk r) q e)
     | false, q => absurd (notOkR (transport (\lam c => (aSetIf xs i v c >>=R k) = rOk r) q e) idp)
   }
 
 -- | An array write whose index is in bounds goes on with the changed array.
 \func aSetR-total {A B : \Type} {xs : Arr A} {i : Int32} {v : A} {k : Arr A -> Result B} {o : Result B}
-  (q : ltN i (alen xs) = true) (e : (aSet xs i v >>=R k) = o) : k (aset xs i v) = o
+  (q : i < alen xs) (e : (aSet xs i v >>=R k) = o) : k (aset xs i v) = o
   => transport (\lam c => (aSetIf xs i v c >>=R k) = o) q e
 
 -- | For measures of trees: each part is below the whole, `suc (a + b)`.
-\func ltN-plus-l (a b : Nat) : ltN a (suc (a Nat.+ b)) = true \elim b
+\func ltN-plus-l (a b : Nat) : a < suc (a Nat.+ b) \elim b
   | 0 => ltN-suc a
   | suc b => ltN-step (ltN-plus-l a b)
 
-\func ltN-plus-r (a b : Nat) : ltN b (suc (a Nat.+ b)) = true \elim b
+\func ltN-plus-r (a b : Nat) : b < suc (a Nat.+ b) \elim b
   | 0 => idp
   | suc b => ltN-plus-r a b
 
 -- Comparisons
 
-\func ltN-trans {x y z : Nat} (p : ltN x y = true) (q : ltN y z = true) : ltN x z = true \elim x, y, z
+\func ltN-trans {x y z : Nat} (p : x < y) (q : y < z) : x < z \elim x, y, z
   | _, 0, _ => absurd (false/=true p)
   | _, suc y, 0 => absurd (false/=true q)
   | 0, suc y, suc z => idp
   | suc x, suc y, suc z => ltN-trans p q
 
 -- | Transitivity of `iltSign`, by cases on the signs.
-\func iltSign-trans {sa sb sc : Bool} {a b c : Nat} (p : iltSign sa sb (ltN a b) = true) (q : iltSign sb sc (ltN b c) = true)
-  : iltSign sa sc (ltN a c) = true \elim sa, sb, sc
+\func iltSign-trans {sa sb sc : Bool} {a b c : Nat} (p : iltSign sa sb (a < b) = true) (q : iltSign sb sc (b < c) = true)
+  : iltSign sa sc (a < c) = true \elim sa, sb, sc
   | true, true, true => ltN-trans p q
   | true, true, false => idp
   | true, false, true => absurd (false/=true q)

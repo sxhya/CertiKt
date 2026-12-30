@@ -28,19 +28,19 @@
 \func nth-aset-same {A : \Type} (xs : Arr A) (i : Int32) (v : A) : nth (aset xs i v) i = v \elim xs
   | arr d n es => pmap (maybe d (\lam x => x)) (tget-tset-same 64 es (suc i) v (trie-fits-64 (ltN-to-leN (fin-lt i))) idp)
 
-\func nth-aset-other {A : \Type} (xs : Arr A) (i j : Nat) (v : A) (ne : eqN i j = false) : nth (aset xs i v) j = nth xs j \elim xs
+\func nth-aset-other {A : \Type} (xs : Arr A) (i j : Nat) (v : A) (ne : i == j = false) : nth (aset xs i v) j = nth xs j \elim xs
   | arr d n es => pmap (maybe d (\lam x => x)) (tget-tset-other 64 es (suc i) (suc j) v idp idp ne)
 
 -- | Element `j` after setting element `i`, in one: `v` if `j` is `i`, else what it was.
-\func nth-aset {A : \Type} (xs : Arr A) (i : Int32) (v : A) (j : Nat) : nth (aset xs i v) j = if (eqN i j) v (nth xs j)
-  => \case eqN i j \as b, idp : eqN i j = b \return nth (aset xs i v) j = if b v (nth xs j) \with {
+\func nth-aset {A : \Type} (xs : Arr A) (i : Int32) (v : A) (j : Nat) : nth (aset xs i v) j = if (i == j) v (nth xs j)
+  => \case i == j \as b, idp : i == j = b \return nth (aset xs i v) j = if b v (nth xs j) \with {
     | true, p => transport (\lam z => nth (aset xs i v) z = v) (eqN-eq p) (nth-aset-same xs i v)
     | false, p => nth-aset-other xs i j v p
   }
 
 -- | `b` has the elements of `a`: what `freeze` returns, whose representation may differ.
 \func SameArr {A : \Type} (b a : Arr A) : \Type =>
-  \Sigma (alen b = alen a) (\Pi (j : Nat) -> ltN j (alen a) = true -> nth b j = nth a j)
+  \Sigma (alen b = alen a) (\Pi (j : Nat) -> j < alen a -> nth b j = nth a j)
 
 -- | A codec for the elements of arrays of a kind, whose default is what the kind stores by default
 -- (`0` for `IntArray`). Its names are prefixed: a record's parameters and fields are global names,
@@ -67,7 +67,7 @@
 -- (so that `freeze` succeeds).
 \func Holds {A : \Type} (c : Codec A) (k : ArrKind) (h : Heap) (r : Ref) (a : Arr A) : \Type =>
   \Sigma (es : Trie Val) (getObj h r = just (oArr k (alen a) es))
-         (\Pi (j : Nat) -> ltN j (alen a) = true -> c.dec (arr-cell k es j) = just (nth a j))
+         (\Pi (j : Nat) -> j < alen a -> c.dec (arr-cell k es j) = just (nth a j))
          (trie-all (decodes c) es = true)
 
 -- | An array held at `r` is still held where the object at `r` is the same.
@@ -87,10 +87,10 @@
   | heap n t => idp
 
 -- | Putting an object at `r` changes no other object.
-\func getObj-putObj-other (h : Heap) (r q : Ref) (o : Obj) (ne : eqN r q = false) : getObj (putObj h r o) q = getObj h q \elim h
+\func getObj-putObj-other (h : Heap) (r q : Ref) (o : Obj) (ne : r == q = false) : getObj (putObj h r o) q = getObj h q \elim h
   | heap n t => getObj-mkHeap n _ q *> tget-tset-other 64 t (suc r) (suc q) (forceObj o) idp idp ne
 
-\func getObj-putObj-same (h : Heap) (r : Ref) (o : Obj) (rb : ltN r 4294967296 = true) : getObj (putObj h r o) r = just (forceObj o) \elim h
+\func getObj-putObj-same (h : Heap) (r : Ref) (o : Obj) (rb : r < 4294967296) : getObj (putObj h r o) r = just (forceObj o) \elim h
   | heap n t => getObj-mkHeap n _ r *> tget-tset-same 64 t (suc r) (forceObj o) (trie-fits-64 (ltN-to-leN rb)) idp
 
 \func heapNext-putObj (h : Heap) (r : Ref) (o : Obj) : heapNext (putObj h r o) = heapNext h \elim h
@@ -109,8 +109,8 @@
 -- | A read of a held array that returned: the index was in bounds, and the run goes on with the element.
 \func arrGet-holds {A B : \Type} {c : Codec A} {k : ArrKind} {h : Heap} {r : Ref} {a : Arr A} (H : Holds c k h r a)
   {i : Int32} {k' : A -> KM B} {res : B} {hf : Heap} (e : (arrGet c r i >>= k') h = ok res hf)
-  : \Sigma (ltN i (alen a) = true) (k' (nth a i) h = ok res hf)
-  => \case ltN i (alen a) \as b, idp : ltN i (alen a) = b \with {
+  : \Sigma (i < alen a) (k' (nth a i) h = ok res hf)
+  => \case i < alen a \as b, idp : i < alen a = b \with {
     | true, q => (q, pmap (bind __ k') (inv (arrGet-at {A} {c} {r} {i} {h} {k} {alen a} {H.1} {nth a i} H.2 q (H.3 i q))) *> e)
     | false, q => absurd (notOk (pmap (bind __ k') (inv (pmap (\lam o' => arrGet.at c i o' h) H.2
                                    *> pmap (\lam b' => arrGet.inBounds c i k H.1 b' h) q)) *> e) idp)
@@ -125,11 +125,11 @@
 -- | A write to a held array that went on: the index was in bounds, and the array's model becomes
 -- `aset a i v` in a heap with the same objects elsewhere.
 \func arrSet-holds {A B : \Type} {c : Codec A} {k : ArrKind} {d : A} (ac : ArrCodec A c k d)
-  {h : Heap} {r : Ref} {a : Arr A} (H : Holds c k h r a) (rb : ltN r 4294967296 = true)
+  {h : Heap} {r : Ref} {a : Arr A} (H : Holds c k h r a) (rb : r < 4294967296)
   {i : Int32} {v : A} {k' : \Sigma -> KM B} {res : B} {hf : Heap} (e : (arrSet c r i v >>= k') h = ok res hf)
-  : \Sigma (ltN i (alen a) = true) (h2 : Heap) (Holds c k h2 r (aset a i v))
-           (\Pi (q : Ref) -> eqN r q = false -> getObj h2 q = getObj h q) (heapNext h2 = heapNext h) (k' () h2 = ok res hf)
-  => \case ltN i (alen a) \as b, idp : ltN i (alen a) = b \with {
+  : \Sigma (i < alen a) (h2 : Heap) (Holds c k h2 r (aset a i v))
+           (\Pi (q : Ref) -> r == q = false -> getObj h2 q = getObj h q) (heapNext h2 = heapNext h) (k' () h2 = ok res hf)
+  => \case i < alen a \as b, idp : i < alen a = b \with {
     | true, q => \case arrSet-total ac H rb q e \with {
       | (h2, held, frame, next, run) => (q, h2, held, frame, next, run)
     }
@@ -137,16 +137,16 @@
                                    *> pmap (\lam b' => arrSet.inBounds c r i v k (alen a) H.1 b' h) q)) *> e) idp)
   }
   \where {
-    \func fin-lt-suc (i : Int32) : leN (suc i) 4294967296 = true => ltN-to-leN (fin-lt i)
+    \func fin-lt-suc (i : Int32) : suc i <= 4294967296 => ltN-to-leN (fin-lt i)
 
     -- | The heap after the write holds the new model.
     \func held {A : \Type} {c : Codec A} {k : ArrKind} {d : A} (ac : ArrCodec A c k d)
-      {h : Heap} {r : Ref} {a : Arr A} (H : Holds c k h r a) (rb : ltN r 4294967296 = true) {i : Int32} {v : A} (q : ltN i (alen a) = true)
+      {h : Heap} {r : Ref} {a : Arr A} (H : Holds c k h r a) (rb : r < 4294967296) {i : Int32} {v : A} (q : i < alen a)
       : Holds c k (putObj h r (oArr k (alen a) (tset H.1 (suc i) (c.enc v)))) r (aset a i v)
       => \let es2 => tset H.1 (suc i) (c.enc v)
          \in (es2, getObj-putObj-same h r _ rb *> pmap just (forceObj-arr k (alen a) es2) *> inv (pmap (\lam z => just (oArr k z es2)) (alen-aset a i v)),
-             \lam j jl => \let jl' : ltN j (alen a) = true => transport (\lam z => ltN j z = true) (alen-aset a i v) jl
-                          \in \case eqN i j \as t, idp : eqN i j = t \with {
+             \lam j jl => \let jl' : j < alen a => transport (\lam z => j < z = true) (alen-aset a i v) jl
+                          \in \case i == j \as t, idp : i == j = t \with {
                             | true, p => \let ij : i = {Nat} j => eqN-eq p
                                          \in transport (\lam z => c.dec (arr-cell k es2 z) = just (nth (aset a i v) z)) ij
                                                (pmap c.dec (arr-cell-tset-same k H.1 i (c.enc v) (fin-lt-suc i)) *> ac.ac-roundtrip v *> pmap just (inv (nth-aset-same a i v)))
@@ -160,8 +160,8 @@
 -- | An allocation in a heap whose next reference is `n`: the object is at `n`, the objects before
 -- it are as they were, and the next reference is `suc n`.
 \func alloc-step {B : \Type} {o : Obj} {k' : Ref -> KM B} {h : Heap} {n : Nat} {out : Outcome B}
-  (hn : heapNext h = n) (nb : ltN n 4294967296 = true) (e : (alloc o >>= k') h = out)
-  : \Sigma (h2 : Heap) (getObj h2 n = just (forceObj o)) (\Pi (q : Ref) -> ltN q n = true -> getObj h2 q = getObj h q)
+  (hn : heapNext h = n) (nb : n < 4294967296) (e : (alloc o >>= k') h = out)
+  : \Sigma (h2 : Heap) (getObj h2 n = just (forceObj o)) (\Pi (q : Ref) -> q < n -> getObj h2 q = getObj h q)
            (heapNext h2 = suc n) (k' n h2 = out) \elim h
   | heap m t => \case \elim n, hn, \elim nb \with {
     | _, idp, nb =>
@@ -175,8 +175,8 @@
 \func thaw-holds {A B : \Type} {c : Codec A} {k : ArrKind} {d0 : A} (ac : ArrCodec A c k d0) {xs : Arr A}
   {k' : Ref -> KM B} {h : Heap} {n : Nat} {out : Outcome B}
   (e : (thaw c k xs >>= k') h = out)
-  (hn : heapNext h = n) (nb : ltN n 4294967296 = true) (size : leN (alen xs) 4294967296 = true)
-  : \Sigma (h2 : Heap) (Holds c k h2 n xs) (\Pi (q : Ref) -> ltN q n = true -> getObj h2 q = getObj h q)
+  (hn : heapNext h = n) (nb : n < 4294967296) (size : alen xs <= 4294967296)
+  : \Sigma (h2 : Heap) (Holds c k h2 n xs) (\Pi (q : Ref) -> q < n -> getObj h2 q = getObj h q)
            (heapNext h2 = suc n) (k' n h2 = out) \elim xs
   | arr d m es =>
     \let ee : (alloc (oArr k m (thaw.elems c k d m es)) >>= k') h = out => e
@@ -191,8 +191,8 @@
 -- | `IntArray(m)` and friends, when `m >= 0`: the new array holds `m` defaults.
 \func newArray-total {A B : \Type} {c : Codec A} {k : ArrKind} {d : A} (ac : ArrCodec A c k d) {m : Int32}
   {k' : Ref -> KM B} {h : Heap} {n : Nat} {out : Outcome B}
-  (e : (newArray k m >>= k') h = out) (p : isNeg m = false) (hn : heapNext h = n) (nb : ltN n 4294967296 = true)
-  : \Sigma (h2 : Heap) (Holds c k h2 n (aFill d m)) (\Pi (q : Ref) -> ltN q n = true -> getObj h2 q = getObj h q)
+  (e : (newArray k m >>= k') h = out) (p : isNeg m = false) (hn : heapNext h = n) (nb : n < 4294967296)
+  : \Sigma (h2 : Heap) (Holds c k h2 n (aFill d m)) (\Pi (q : Ref) -> q < n -> getObj h2 q = getObj h q)
            (heapNext h2 = suc n) (k' n h2 = out)
   => \let ee : (alloc (oArr k m leaf) >>= k') h = out => pmap (bind __ k') (inv (newArray-at {k} {m} {h} p)) *> e
      \in \case alloc-step {B} {oArr k m leaf} {k'} {h} {n} {out} hn nb ee \with {
@@ -202,8 +202,8 @@
 -- | `IntArray(m)`: a run that went on had `m >= 0`.
 \func newArray-holds {A B : \Type} {c : Codec A} {k : ArrKind} {d : A} (ac : ArrCodec A c k d) {m : Int32}
   {k' : Ref -> KM B} {h : Heap} {n : Nat} {res : B} {hf : Heap}
-  (e : (newArray k m >>= k') h = ok res hf) (hn : heapNext h = n) (nb : ltN n 4294967296 = true)
-  : \Sigma (isNeg m = false) (h2 : Heap) (Holds c k h2 n (aFill d m)) (\Pi (q : Ref) -> ltN q n = true -> getObj h2 q = getObj h q)
+  (e : (newArray k m >>= k') h = ok res hf) (hn : heapNext h = n) (nb : n < 4294967296)
+  : \Sigma (isNeg m = false) (h2 : Heap) (Holds c k h2 n (aFill d m)) (\Pi (q : Ref) -> q < n -> getObj h2 q = getObj h q)
            (heapNext h2 = suc n) (k' n h2 = ok res hf)
   => \case isNeg m \as b, idp : isNeg m = b \with {
     | false, p => \case newArray-total ac {m} {k'} {h} {n} {ok res hf} e p hn nb \with {
@@ -215,8 +215,8 @@
 -- | `IntArray(m) { v }`, when `m >= 0`: the new array holds `m` copies of `x`.
 \func newArrayOf-total {A B : \Type} {c : Codec A} {k : ArrKind} {d : A} (ac : ArrCodec A c k d) {m : Int32} (x : A)
   {k' : Ref -> KM B} {h : Heap} {n : Nat} {out : Outcome B}
-  (e : (newArrayOf k m (c.enc x) >>= k') h = out) (p : isNeg m = false) (hn : heapNext h = n) (nb : ltN n 4294967296 = true)
-  : \Sigma (h2 : Heap) (Holds c k h2 n (aFill x m)) (\Pi (q : Ref) -> ltN q n = true -> getObj h2 q = getObj h q)
+  (e : (newArrayOf k m (c.enc x) >>= k') h = out) (p : isNeg m = false) (hn : heapNext h = n) (nb : n < 4294967296)
+  : \Sigma (h2 : Heap) (Holds c k h2 n (aFill x m)) (\Pi (q : Ref) -> q < n -> getObj h2 q = getObj h q)
            (heapNext h2 = suc n) (k' n h2 = out)
   => \let ee : (alloc (oArr k m (newArrayOf.fill (c.enc x) 1 m leaf)) >>= k') h = out
              => pmap (bind __ k') (inv (newArrayOf-at {k} {m} {c.enc x} {h} p)) *> e
@@ -231,8 +231,8 @@
 -- | `IntArray(m) { v }`: a run that went on had `m >= 0`.
 \func newArrayOf-holds {A B : \Type} {c : Codec A} {k : ArrKind} {d : A} (ac : ArrCodec A c k d) {m : Int32} (x : A)
   {k' : Ref -> KM B} {h : Heap} {n : Nat} {res : B} {hf : Heap}
-  (e : (newArrayOf k m (c.enc x) >>= k') h = ok res hf) (hn : heapNext h = n) (nb : ltN n 4294967296 = true)
-  : \Sigma (isNeg m = false) (h2 : Heap) (Holds c k h2 n (aFill x m)) (\Pi (q : Ref) -> ltN q n = true -> getObj h2 q = getObj h q)
+  (e : (newArrayOf k m (c.enc x) >>= k') h = ok res hf) (hn : heapNext h = n) (nb : n < 4294967296)
+  : \Sigma (isNeg m = false) (h2 : Heap) (Holds c k h2 n (aFill x m)) (\Pi (q : Ref) -> q < n -> getObj h2 q = getObj h q)
            (heapNext h2 = suc n) (k' n h2 = ok res hf)
   => \case isNeg m \as b, idp : isNeg m = b \with {
     | false, p => \case newArrayOf-total ac {m} x {k'} {h} {n} {ok res hf} e p hn nb \with {
@@ -404,15 +404,15 @@
       | outOfFuel => absurd (false/=true q)
 
 \func arrGet-total {A B : \Type} {c : Codec A} {k : ArrKind} {h : Heap} {r : Ref} {a : Arr A} (H : Holds c k h r a)
-  {i : Int32} {k' : A -> KM B} {out : Outcome B} (q : ltN i (alen a) = true) (e : (arrGet c r i >>= k') h = out)
+  {i : Int32} {k' : A -> KM B} {out : Outcome B} (q : i < alen a) (e : (arrGet c r i >>= k') h = out)
   : k' (nth a i) h = out
   => pmap (bind __ k') (inv (arrGet-at {A} {c} {r} {i} {h} {k} {alen a} {H.1} {nth a i} H.2 q (H.3 i q))) *> e
 
 \func arrSet-total {A B : \Type} {c : Codec A} {k : ArrKind} {d : A} (ac : ArrCodec A c k d)
-  {h : Heap} {r : Ref} {a : Arr A} (H : Holds c k h r a) (rb : ltN r 4294967296 = true)
-  {i : Int32} {v : A} {k' : \Sigma -> KM B} {out : Outcome B} (q : ltN i (alen a) = true) (e : (arrSet c r i v >>= k') h = out)
+  {h : Heap} {r : Ref} {a : Arr A} (H : Holds c k h r a) (rb : r < 4294967296)
+  {i : Int32} {v : A} {k' : \Sigma -> KM B} {out : Outcome B} (q : i < alen a) (e : (arrSet c r i v >>= k') h = out)
   : \Sigma (h2 : Heap) (Holds c k h2 r (aset a i v))
-           (\Pi (q' : Ref) -> eqN r q' = false -> getObj h2 q' = getObj h q') (heapNext h2 = heapNext h) (k' () h2 = out)
+           (\Pi (q' : Ref) -> r == q' = false -> getObj h2 q' = getObj h q') (heapNext h2 = heapNext h) (k' () h2 = out)
   => \let | es2 => tset H.1 (suc i) (c.enc v)
           | h2 => putObj h r (oArr k (alen a) es2)
           | run : arrSet c r i v h = ok () h2 => arrSet-at {A} {c} {r} {i} {v} {h} {k} {alen a} {H.1} H.2 q *> okH-ok () h2
@@ -445,10 +445,10 @@
 \func forK-total {S R : \Type} {body : Int32 -> S -> (S -> KM R) -> KM R} {exit : S -> KM R}
   {fuel : Nat} {i : Int32} {more : Bool} {last step : Int32} {s : S} {h : Heap} {o : Outcome R}
   (run : forProgression fuel i more last step s body exit h = o)
-  (I : Int32 -> Bool -> S -> Heap -> \Type) (m : Int32 -> Bool -> S -> Nat) (start : I i more s h) (enough : ltN (m i more s) fuel = true)
+  (I : Int32 -> Bool -> S -> Heap -> \Type) (m : Int32 -> Bool -> S -> Nat) (start : I i more s h) (enough : m i more s < fuel)
   (iteration : \Pi (i : Int32) (s : S) (again : S -> KM R) (h : Heap) {o' : Outcome R} -> I i true s h
     -> (\Pi (s' : S) (h' : Heap) {o'' : Outcome R} -> I (iadd i step) (not (ieq i last)) s' h'
-         -> ltN (m (iadd i step) (not (ieq i last)) s') (m i true s) = true -> again s' h' = o'' -> isOk o'' = true)
+         -> m (iadd i step) (not (ieq i last)) s' < m i true s -> again s' h' = o'' -> isOk o'' = true)
     -> body i s again h = o' -> isOk o' = true)
   (done : \Pi (i : Int32) (s : S) (h : Heap) {o' : Outcome R} -> I i false s h -> exit s h = o' -> isOk o' = true)
   : isOk o = true \elim fuel, more
@@ -459,9 +459,9 @@
 
 -- | Termination of a `while` loop in heap code.
 \func loopK-total {S R : \Type} {body : S -> (S -> KM R) -> KM R} {fuel : Nat} {s : S} {h : Heap} {o : Outcome R}
-  (run : loop fuel s body h = o) (I : S -> Heap -> \Type) (m : S -> Nat) (start : I s h) (enough : ltN (m s) fuel = true)
+  (run : loop fuel s body h = o) (I : S -> Heap -> \Type) (m : S -> Nat) (start : I s h) (enough : m s < fuel)
   (step : \Pi (s : S) (again : S -> KM R) (h : Heap) {o' : Outcome R} -> I s h
-    -> (\Pi (s' : S) (h' : Heap) {o'' : Outcome R} -> I s' h' -> ltN (m s') (m s) = true -> again s' h' = o'' -> isOk o'' = true)
+    -> (\Pi (s' : S) (h' : Heap) {o'' : Outcome R} -> I s' h' -> m s' < m s -> again s' h' = o'' -> isOk o'' = true)
     -> body s again h = o' -> isOk o' = true)
   : isOk o = true \elim fuel
   | 0 => absurd (false/=true enough)
@@ -487,19 +487,19 @@
 \func amax (xs : Arr Int32) : Int32 => aMax.from xs (nth xs 0) 1 (natPred (alen xs))
 
 -- | `arrMax`'s fold over the slots of a held array is `aMax`'s over its model.
-\func arrMax-fold (es : Trie Val) (a : Arr Int32) (cells : \Pi (j : Nat) -> ltN j (alen a) = true -> decInt (arr-cell kInt es j) = just (nth a j))
-  (m : Int32) (i c : Nat) (fit : leN (i Nat.+ c) (alen a) = true)
+\func arrMax-fold (es : Trie Val) (a : Arr Int32) (cells : \Pi (j : Nat) -> j < alen a -> decInt (arr-cell kInt es j) = just (nth a j))
+  (m : Int32) (i c : Nat) (fit : i Nat.+ c <= alen a)
   : arrMax.from kInt es (just m) i c = just (aMax.from a m i c) \elim c
   | 0 => idp
   | suc c => pmap (\lam z => arrMax.from kInt es (arrMax.larger (just m) z) (suc i) c) (cells i (ltN-leN-trans (ltN-plus-l i c) fit))
-      *> arrMax-fold es a cells (imax m (nth a i)) (suc i) c (transport (\lam z => leN z (alen a) = true) (inv (plus-suc-l i c)) fit)
+      *> arrMax-fold es a cells (imax m (nth a i)) (suc i) c (transport (\lam z => z <= alen a = true) (inv (plus-suc-l i c)) fit)
 
 -- | `max()` of a held array with `suc n` elements returns `amax` of its model.
 \func arrMax-run {h : Heap} {r : Ref} {a : Arr Int32} (H : Holds cInt kInt h r a) {n : Nat} (p : alen a = suc n)
   : arrMax r h = ok (amax a) h
-  => \let | lt0 : ltN 0 (alen a) = true => transport (\lam z => ltN 0 z = true) (inv p) idp
-          | fit : leN (1 Nat.+ n) (alen a) = true => transport (\lam z => leN (1 Nat.+ n) z = true) (inv p)
-                    (transport (\lam z => leN z (suc n) = true) (inv (plus-1-l n)) (leN-refl {suc n}))
+  => \let | lt0 : 0 < alen a => transport (\lam z => 0 < z = true) (inv p) idp
+          | fit : 1 Nat.+ n <= alen a => transport (\lam z => 1 Nat.+ n <= z = true) (inv p)
+                    (transport (\lam z => z <= suc n = true) (inv (plus-1-l n)) (leN-refl {suc n}))
           | folded : arrMax.from kInt H.1 (arrMax.element kInt H.1 0) 1 n = just (aMax.from a (nth a 0) 1 n)
               => pmap (\lam z => arrMax.from kInt H.1 z 1 n) (H.3 0 lt0) *> arrMax-fold H.1 a H.3 (nth a 0) 1 n fit
      \in pmap (\lam o => arrMax.at o h) H.2 *> pmap (\lam z => arrMax.sized kInt H.1 z h) p *> pmap (\lam m => decoded m h) folded
@@ -507,8 +507,8 @@
 
 -- | `max()` of a held non-empty array: the code goes on with `amax` of its model.
 \func arrMax-total {B : \Type} {h : Heap} {r : Ref} {a : Arr Int32} (H : Holds cInt kInt h r a)
-  {k' : Int32 -> KM B} {out : Outcome B} (q : ltN 0 (alen a) = true) (e : (arrMax r >>= k') h = out) : k' (amax a) h = out
-  => \case alen a \as len, idp : alen a = len, q : ltN 0 len = true \with {
+  {k' : Int32 -> KM B} {out : Outcome B} (q : 0 < alen a) (e : (arrMax r >>= k') h = out) : k' (amax a) h = out
+  => \case alen a \as len, idp : alen a = len, q : 0 < len = true \with {
     | suc n, p, _ => pmap (bind __ k') (inv (arrMax-run H p)) *> e
     | 0, _, q => absurd (false/=true q)
   }
@@ -516,9 +516,9 @@
 -- | `max()` of a held array that went on: the array was not empty.
 \func arrMax-holds {B : \Type} {h : Heap} {r : Ref} {a : Arr Int32} (H : Holds cInt kInt h r a)
   {k' : Int32 -> KM B} {res : B} {hf : Heap} (e : (arrMax r >>= k') h = ok res hf)
-  : \Sigma (ltN 0 (alen a) = true) (k' (amax a) h = ok res hf)
+  : \Sigma (0 < alen a) (k' (amax a) h = ok res hf)
   => \case alen a \as len, idp : alen a = len \with {
-    | suc n, p => (transport (\lam z => ltN 0 z = true) (inv p) idp, pmap (bind __ k') (inv (arrMax-run H p)) *> e)
+    | suc n, p => (transport (\lam z => 0 < z = true) (inv p) idp, pmap (bind __ k') (inv (arrMax-run H p)) *> e)
     | 0, p => absurd (notOk (pmap (bind __ k') (inv (pmap (\lam o => arrMax.at o h) H.2 *> pmap (\lam z => arrMax.sized kInt H.1 z h) p)) *> e) idp)
   }
 
@@ -526,10 +526,10 @@
 
 -- | An array of the JVM has fewer than 2^31 elements. Then it fits a heap array, its size is its
 -- length, and the size is not negative.
-\func size-facts {A : \Type} (xs : Arr A) (q : ltN (alen xs) 2147483648 = true)
-  : \Sigma (leN (alen xs) 4294967296 = true) (alen xs = aSize xs) (isNeg (aSize xs) = false)
+\func size-facts {A : \Type} (xs : Arr A) (q : alen xs < 2147483648)
+  : \Sigma (alen xs <= 4294967296) (alen xs = aSize xs) (isNeg (aSize xs) = false)
   => \let e : aSize xs = {Nat} alen xs => aSize-small (ltN-trans {alen xs} {2147483648} {4294967296} q idp)
-     \in (leN-of-ltN (ltN-trans {alen xs} {2147483648} {4294967296} q idp), inv e, small-of (transport (\lam z => ltN z 2147483648 = true) (inv e) q))
+     \in (leN-of-ltN (ltN-trans {alen xs} {2147483648} {4294967296} q idp), inv e, small-of (transport (\lam z => z < 2147483648 = true) (inv e) q))
 
 -- | A write keeps the length.
 \func aset-len {A : \Type} {xs : Arr A} {n : Nat} (p : alen xs = n) (i : Nat) (v : A) : alen (aset xs i v) = n

@@ -33,6 +33,12 @@ arend-lib, `Bool`, `Maybe` and `Empty`, are copied into `Kt.Base`.
 `Kt.Base` also makes a `Bool` usable as a type, meaning "is `true`" (a `\use \coerce`), so that
 specifications can be boolean expressions.
 
+Comparisons of `Nat`s are written `a < b`, `a <= b` and `a == b`, and a fact or a goal is just `a < b`. These are
+aliases of `ltN`, `leN` and `eqN`, the names that kt2ard generates and that lemmas are named after
+(`ltN-leN-trans`); either can be used. On `Int32`s they compare the *unsigned* representation, since an `Int32`
+is a `Nat`: that is right for indices known not to be negative, but Kotlin's own `<` on `Int` is `ilt`. The
+comparisons of unbounded integers are `<Z` and `<=Z`.
+
 ## Meaning of a translated program
 
 kt2ard translates each function by its effect tier ([kt2ard README](../kt2ard/README.md#effect-tiers)).

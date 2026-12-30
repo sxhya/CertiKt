@@ -33,12 +33,12 @@
   | suc a, suc b, c, d => plusZ-diff a b c d *> inv (pmap2 (Nat.-) (plus-suc-l a c) (plus-suc-l b d))
   | a, b, suc c, suc d => plusZ-diff a b c d
 
-\func leZ-diff (a b c d : Nat) : ((a Nat.- b) <=Z (c Nat.- d)) = leN (a Nat.+ d) (c Nat.+ b) \elim a, b, c, d
+\func leZ-diff (a b c d : Nat) : ((a Nat.- b) <=Z (c Nat.- d)) = (a Nat.+ d <= c Nat.+ b) \elim a, b, c, d
   | a, 0, c, 0 => idp
   | a, 0, 0, suc d => idp
   | 0, suc b, c, 0 => inv (leN-0 {c Nat.+ suc b})
   | 0, suc b, 0, suc d => inv (pmap2 leN (plus-0-l (suc d)) (plus-0-l (suc b)))
-  | suc a, suc b, c, d => leZ-diff a b c d *> inv (pmap (\lam z => leN z (suc (c Nat.+ b))) (plus-suc-l a d))
+  | suc a, suc b, c, d => leZ-diff a b c d *> inv (pmap (\lam z => z <= suc (c Nat.+ b)) (plus-suc-l a d))
   | a, b, suc c, suc d => leZ-diff a b c d *> inv (pmap (leN (suc (a Nat.+ d))) (plus-suc-l c b))
 
 -- The group
@@ -61,12 +61,12 @@
 
 -- The order
 
-\func leZ-refl (x : Int) : (x <=Z x) = true
+\func leZ-refl (x : Int) : x <=Z x
   => pmap2 (<=Z) (diffZ x) (diffZ x) *> leZ-diff _ _ _ _ *> leN-refl {partP x Nat.+ partN x}
 
-\func leZ-of-eq {x y : Int} (e : x = y) : (x <=Z y) = true => transport (\lam z => (x <=Z z) = true) e (leZ-refl x)
+\func leZ-of-eq {x y : Int} (e : x = y) : x <=Z y => transport (\lam z => (x <=Z z) = true) e (leZ-refl x)
 
-\func leZ-trans {x y z : Int} (p : (x <=Z y) = true) (q : (y <=Z z) = true) : (x <=Z z) = true \elim x, y, z
+\func leZ-trans {x y z : Int} (p : x <=Z y) (q : y <=Z z) : x <=Z z \elim x, y, z
   | pos a, pos b, pos c => leN-trans {a} {b} {c} p q
   | pos a, pos b, neg (suc c) => absurd (false/=true q)
   | pos a, neg (suc b), _ => absurd (false/=true p)
@@ -75,21 +75,21 @@
   | neg (suc a), neg (suc b), pos c => idp
   | neg (suc a), neg (suc b), neg (suc c) => leN-trans {suc c} {suc b} {suc a} q p
 
-\func leZ-antisym {x y : Int} (p : (x <=Z y) = true) (q : (y <=Z x) = true) : x = y \elim x, y
+\func leZ-antisym {x y : Int} (p : x <=Z y) (q : y <=Z x) : x = y \elim x, y
   | pos a, pos b => pmap pos (leN-antisym {a} {b} p q)
   | pos a, neg (suc b) => absurd (false/=true p)
   | neg (suc a), pos b => absurd (false/=true q)
   | neg (suc a), neg (suc b) => pmap neg (leN-antisym {suc a} {suc b} q p)
 
-\func leZ-total (x y : Int) (p : (x <=Z y) = false) : (y <=Z x) = true \elim x, y
+\func leZ-total (x y : Int) (p : (x <=Z y) = false) : y <=Z x \elim x, y
   | pos a, pos b => leN-of-ltN (ltN-of-not-leN {a} {b} p)
   | pos a, neg (suc b) => idp
   | neg (suc a), pos b => absurd (false/=true (inv p))
   | neg (suc a), neg (suc b) => leN-of-ltN (ltN-of-not-leN {suc b} {suc a} p)
 
-\func leZ-plus-r {x y : Int} (z : Int) (p : (x <=Z y) = true) : (x +Z z <=Z y +Z z) = true
+\func leZ-plus-r {x y : Int} (z : Int) (p : x <=Z y) : x +Z z <=Z y +Z z
   => \let | xp => partP x | xn => partN x | yp => partP y | yn => partN y | zp => partP z | zn => partN z
-          | p' : leN (xp Nat.+ yn) (yp Nat.+ xn) = true => inv (pmap2 (<=Z) (diffZ x) (diffZ y) *> leZ-diff _ _ _ _) *> p
+          | p' : xp Nat.+ yn <= yp Nat.+ xn => inv (pmap2 (<=Z) (diffZ x) (diffZ y) *> leZ-diff _ _ _ _) *> p
           | swap (a b c d : Nat) : a Nat.+ b Nat.+ (c Nat.+ d) = a Nat.+ c Nat.+ (b Nat.+ d)
               => plus-assoc a b (c Nat.+ d) *> pmap (a Nat.+) (inv (plus-assoc b c d) *> pmap (Nat.+ d) (plus-comm b c) *> plus-assoc c b d)
                  *> inv (plus-assoc a c (b Nat.+ d))
@@ -98,22 +98,22 @@
          *> pmap2 leN (swap xp zp yn zn) (swap yp zp xn zn *> pmap (yp Nat.+ xn Nat.+) idp)
          *> leN-plus {xp Nat.+ yn} {yp Nat.+ xn} {zp Nat.+ zn} {zp Nat.+ zn} p' (leN-refl {zp Nat.+ zn})
 
-\func leZ-plus-l {x y : Int} (z : Int) (p : (x <=Z y) = true) : (z +Z x <=Z z +Z y) = true
+\func leZ-plus-l {x y : Int} (z : Int) (p : x <=Z y) : z +Z x <=Z z +Z y
   => pmap2 (<=Z) (plusZ-comm z x) (plusZ-comm z y) *> leZ-plus-r z p
 
-\func leZ-plus {x y z w : Int} (p : (x <=Z y) = true) (q : (z <=Z w) = true) : (x +Z z <=Z y +Z w) = true
+\func leZ-plus {x y z w : Int} (p : x <=Z y) (q : z <=Z w) : x +Z z <=Z y +Z w
   => leZ-trans (leZ-plus-r z p) (leZ-plus-l y q)
 
 -- Kotlin's `Int`
 
 -- | `x + y`, for a `y` that is not negative and a sum that is not too large, does not wrap.
 \func toZ-iadd {x y : Int32} {A B L : Nat} (yn : isNeg y = false)
-  (xA : (toZ x <=Z pos A) = true) (yB : leN y B = true) (AB : leN (A Nat.+ B) L = true) (small : ltN L 2147483648 = true)
+  (xA : toZ x <=Z pos A) (yB : y <= B) (AB : A Nat.+ B <= L) (small : L < 2147483648)
   : toZ (iadd x y) = toZ x +Z toZ y
   => \case isNeg x \as s, idp : isNeg x = s \with {
     | false, q =>
       \let | tx : toZ x = pos x => toZ-small q
-           | sum : leN (x Nat.+ y) L = true
+           | sum : x Nat.+ y <= L
                => leN-trans {x Nat.+ y} {A Nat.+ B} {L} (leN-plus {x} {A} {y} {B} (transport (\lam z => (z <=Z pos A) = true) tx xA) yB) AB
            | e : iadd x y = {Nat} x Nat.+ y
                => iadd-small {x} {y} (ltN-trans {x Nat.+ y} {2147483648} {4294967296} (leN-ltN-trans {x Nat.+ y} {L} {2147483648} sum small) idp)
@@ -122,10 +122,10 @@
   }
   \where {
     -- | With `a + (k + 1) = m = d + b`: `a - d` and `b - (k + 1)` are the same difference.
-    \func wrapped {m a b k d : Nat} (ak : a Nat.+ suc k = m) (db : d Nat.+ b = m) (lt : ltN a d = true) : suc k = natSub d a Nat.+ b
+    \func wrapped {m a b k d : Nat} (ak : a Nat.+ suc k = m) (db : d Nat.+ b = m) (lt : a < d) : suc k = natSub d a Nat.+ b
       => plus-cancel-l a (ak *> inv db *> pmap (Nat.+ b) (inv (plus-natSub {d} {a} (leN-of-ltN lt))) *> plus-assoc a (natSub d a) b)
 
-    \func unwrapped {m a b k d : Nat} (ak : a Nat.+ suc k = m) (db : d Nat.+ b = m) (ge : leN d a = true) : b = natSub a d Nat.+ suc k
+    \func unwrapped {m a b k d : Nat} (ak : a Nat.+ suc k = m) (db : d Nat.+ b = m) (ge : d <= a) : b = natSub a d Nat.+ suc k
       => plus-cancel-l d (db *> inv ak *> pmap (Nat.+ suc k) (inv (plus-natSub {a} {d} ge)) *> plus-assoc d (natSub a d) (suc k))
 
     \func minus-sum-r (b e : Nat) : b Nat.- (e Nat.+ b) = neg e \elim b
@@ -149,25 +149,25 @@
                    (\lam lt =>
                      \let | e : Nat => natSub (ineg y) x
                           | ke : suc k = e Nat.+ y => wrapped {4294967296} {x} {y} {k} {d} xk db lt
-                          | k<= : leN (suc k) 2147483648 = true => le-of-sum {4294967296} {2147483648} {x} {k} xk xn
-                          | e<= : leN e 2147483648 = true
-                              => leN-trans {e} {suc k} {2147483648} (transport (\lam z => leN e z = true) (inv ke) (leN-plus-r {e} {y})) k<=
-                          | high : leN 2147483648 (natSub 4294967296 e) = true => natSub-mono-r {4294967296} {e} {2147483648} e<=
+                          | k<= : suc k <= 2147483648 => le-of-sum {4294967296} {2147483648} {x} {k} xk xn
+                          | e<= : e <= 2147483648
+                              => leN-trans {e} {suc k} {2147483648} (transport (\lam z => e <= z = true) (inv ke) (leN-plus-r {e} {y})) k<=
+                          | high : 2147483648 <= natSub 4294967296 e => natSub-mono-r {4294967296} {e} {2147483648} e<=
                      \in toZ-of-nat (isub-wrap {x} {ineg y} lt) *> toZ-nat-high high
                          *> pmap neg (natSub-natSub {4294967296} {e} (leN-trans {e} {2147483648} {4294967296} e<= idp))
                          *> inv (pmap (y Nat.-) ke *> minus-sum-r y e))
                    (\lam ge =>
                      \let | f : Nat => natSub x (ineg y)
                           | yf : y = {Nat} f Nat.+ suc k => unwrapped {4294967296} {x} {y} {k} {d} xk db ge
-                          | f< : ltN f 2147483648 = true
-                              => leN-ltN-trans {f} {y} {2147483648} (transport (\lam z => leN f z = true) (inv yf) (leN-plus-r {f} {suc k})) (small-lt yn)
+                          | f< : f < 2147483648
+                              => leN-ltN-trans {f} {y} {2147483648} (transport (\lam z => f <= z = true) (inv yf) (leN-plus-r {f} {suc k})) (small-lt yn)
                      \in toZ-of-nat (isub-small {x} {ineg y} ge) *> toZ-nat-small f<
                          *> inv (pmap (Nat.- suc k) yf *> minus-sum-l f (suc k))))
            (\lam y0 =>
              \let | yz : y = {Nat} 0 => leN-0-eq y0
                   | i0 : ineg y = {Nat} 0 => pmap (\lam z => natSub 4294967296 z Nat.mod 4294967296) yz
                   | e : isub x (ineg y) = {Nat} x
-                      => isub-small {x} {ineg y} (transport (\lam z => leN z x = true) (inv i0) (leN-0 {x})) *> pmap (natSub x) i0 *> natSub-0 {x}
+                      => isub-small {x} {ineg y} (transport (\lam z => z <= x = true) (inv i0) (leN-0 {x})) *> pmap (natSub x) i0 *> natSub-0 {x}
              \in toZ-of-nat e *> (toZ-high xn).3 *> unique xk (toZ-high xn).2 *> pmap (\lam z => neg (suc k) +Z pos z) (inv yz))
       \where
         \func unique {x k j m : Nat} (p : x Nat.+ suc k = m) (q : x Nat.+ suc j = m) : neg (suc j) = neg (suc k)
@@ -175,36 +175,36 @@
   }
 
 -- | `maxOf` is one of its arguments, and the other is not above it.
-\func imax-cases (x y : Int32) : Or (\Sigma (imax x y = x) ((toZ y <=Z toZ x) = true)) (\Sigma (imax x y = y) ((toZ x <=Z toZ y) = true))
+\func imax-cases (x y : Int32) : Or (\Sigma (imax x y = x) (toZ y <=Z toZ x)) (\Sigma (imax x y = y) (toZ x <=Z toZ y))
   => \case ilt x y \as c, idp : ilt x y = c \with {
     | true, q => inr (transport (\lam c => if (not c) x y = y) (inv q) idp, leZ-total (toZ y) (toZ x) (not-true (inv (ilt-toZ x y) *> q)))
     | false, q => inl (transport (\lam c => if (not c) x y = x) (inv q) idp, not-false (inv (ilt-toZ x y) *> q))
   }
 
-\func imax-ge-l (x y : Int32) : (toZ x <=Z toZ (imax x y)) = true
+\func imax-ge-l (x y : Int32) : toZ x <=Z toZ (imax x y)
   => \case imax-cases x y \with {
     | inl c => leZ-of-eq (pmap toZ (inv c.1))
     | inr c => transport (\lam z => (toZ x <=Z toZ z) = true) (inv c.1) c.2
   }
 
-\func imax-ge-r (x y : Int32) : (toZ y <=Z toZ (imax x y)) = true
+\func imax-ge-r (x y : Int32) : toZ y <=Z toZ (imax x y)
   => \case imax-cases x y \with {
     | inl c => transport (\lam z => (toZ y <=Z toZ z) = true) (inv c.1) c.2
     | inr c => leZ-of-eq (pmap toZ (inv c.1))
   }
 
 -- | A value that is at least 0 is not negative.
-\func isNeg-of-geZ {x : Int32} (p : (pos 0 <=Z toZ x) = true) : isNeg x = false
+\func isNeg-of-geZ {x : Int32} (p : pos 0 <=Z toZ x) : isNeg x = false
   => \case isNeg x \as s, idp : isNeg x = s \with {
     | false, q => q
     | true, q => absurd (false/=true (transport (\lam z => (pos 0 <=Z z) = true) (toZ-high q).3 p))
   }
 
-\func geZ-of-isNeg {x : Int32} (p : isNeg x = false) : (pos 0 <=Z toZ x) = true
+\func geZ-of-isNeg {x : Int32} (p : isNeg x = false) : pos 0 <=Z toZ x
   => transport (\lam z => (pos 0 <=Z z) = true) (inv (toZ-small p)) (leN-0 {x})
 
 -- | No `Int` is below `Int.MIN_VALUE`.
-\func toZ-ge-min (x : Int32) : (toZ (neg32 2147483648) <=Z toZ x) = true
+\func toZ-ge-min (x : Int32) : toZ (neg32 2147483648) <=Z toZ x
   => \case isNeg x \as s, idp : isNeg x = s \with {
     | false, q => transport (\lam z => (neg 2147483648 <=Z z) = true) (inv (toZ-small q)) idp
     | true, q => \let H => toZ-high q
@@ -214,38 +214,38 @@
 -- | Two `Int`s with the same signed value are equal.
 \func toZ-inj {x y : Int32} (e : toZ x = toZ y) : x = y
   => \case isNeg x \as s, idp : isNeg x = s, isNeg y \as t, idp : isNeg y = t \with {
-    | false, p, false, q => fin-eqN {4294967296} {x} {y} (transport (\lam z => eqN x z = true) (pmap absZ (inv (toZ-small p) *> e *> toZ-small q)) (eqN-refl {x}))
+    | false, p, false, q => fin-eqN {4294967296} {x} {y} (transport (\lam z => x == z = true) (pmap absZ (inv (toZ-small p) *> e *> toZ-small q)) (eqN-refl {x}))
     | true, p, true, q =>
       \let | X => toZ-high p | Y => toZ-high q
            | same : suc X.1 = suc Y.1 => pmap absZ (inv X.3 *> e *> Y.3)
            | n : x = {Nat} y => plus-cancel-r (suc Y.1) (transport (\lam z => x Nat.+ z = 4294967296) same X.2 *> inv Y.2)
-      \in fin-eqN {4294967296} {x} {y} (transport (\lam z => eqN x z = true) n (eqN-refl {x}))
+      \in fin-eqN {4294967296} {x} {y} (transport (\lam z => x == z = true) n (eqN-refl {x}))
     | false, p, true, q => absurd (false/=true (pmap isNegZ (inv (toZ-small p) *> e *> (toZ-high q).3)))
     | true, p, false, q => absurd (false/=true (inv (pmap isNegZ (inv (toZ-high p).3 *> e *> toZ-small q))))
   }
 
 -- | `x + 1` does not wrap below `Int.MAX_VALUE`, and `x - 1` not above `Int.MIN_VALUE`; here with the bounds
 -- that problem statements have, up to 10^9.
-\func toZ-inc {x : Int32} (p : (toZ x <=Z pos 1000000000) = true) : toZ (iadd x 1) = toZ x +Z pos 1
+\func toZ-inc {x : Int32} (p : toZ x <=Z pos 1000000000) : toZ (iadd x 1) = toZ x +Z pos 1
   => toZ-iadd {x} {1} {1000000000} {1} {1000000001} idp p idp idp idp
 
-\func toZ-dec {x : Int32} (p : (neg 1000000000 <=Z toZ x) = true) : toZ (isub x 1) +Z pos 1 = toZ x
+\func toZ-dec {x : Int32} (p : neg 1000000000 <=Z toZ x) : toZ (isub x 1) +Z pos 1 = toZ x
   => \case isNeg x \as s, idp : isNeg x = s \with {
     | false, q => ltN-cases 0 x
         (\lam pos0 => \let y : isub x 1 = {Nat} natPred x => isub-small {x} {1} (ltN-to-leN {0} {x} pos0) *> natSub-1 {x}
                      \in pmap (+Z pos 1) (toZ-small-val {isub x 1} {natPred x} {natPred x} y (leN-refl {natPred x}) (leN-ltN-trans (natPred-le {x}) (small-lt q)))
                          *> pmap pos (suc-natPred-pos pos0) *> inv (toZ-small q))
         (\lam x0 => transport (\lam (z : Int32) => toZ (isub z 1) +Z pos 1 = toZ z)
-                     (inv (fin-eqN {4294967296} {x} {0} (transport (\lam z => eqN z 0 = true) (inv (leN-0-eq x0)) idp))) idp)
+                     (inv (fin-eqN {4294967296} {x} {0} (transport (\lam z => z == 0 = true) (inv (leN-0-eq x0)) idp))) idp)
     | true, q =>
       \let | X => toZ-high q
-           | x1 : ltN 0 x = true => ltN-leN-trans {0} {2147483648} {x} idp q
+           | x1 : 0 < x => ltN-leN-trans {0} {2147483648} {x} idp q
            | y : isub x 1 = {Nat} natPred x => isub-small {x} {1} (ltN-to-leN {0} {x} x1) *> natSub-1 {x}
-           | k-le : leN (suc X.1) 1000000000 = true => transport (\lam z => (neg 1000000000 <=Z z) = true) X.3 p
+           | k-le : suc X.1 <= 1000000000 => transport (\lam z => (neg 1000000000 <=Z z) = true) X.3 p
            | sum : isub x 1 Nat.+ suc (suc X.1) = 4294967296
                => pmap (Nat.+ suc (suc X.1)) y *> inv (plus-suc-l (natPred x) (suc X.1)) *> pmap (Nat.+ suc X.1) (suc-natPred-pos x1) *> X.2
            | high : isNeg (isub x 1) = true => ltN-cases (isub x 1) 2147483648
-               (\lam lt => absurd (false/=true (transport (\lam z => ltN z 3147483649 = true) sum
+               (\lam lt => absurd (false/=true (transport (\lam z => z < 3147483649 = true) sum
                    (ltN-plus {isub x 1} {2147483648} {suc (suc X.1)} {1000000001} lt k-le))))
                (\lam ge => ge)
            | Y => toZ-high high
@@ -257,64 +257,64 @@
 \func leZ-inc (x : Int) : ((x +Z pos 1) <=Z x) = false
   => \let | a => partP x | b => partN x
      \in pmap2 (<=Z) (pmap (+Z pos 1) (diffZ x) *> plusZ-diff a b 1 0) (diffZ x) *> leZ-diff (a Nat.+ 1) b a b
-         *> pmap (\lam z => leN z (a Nat.+ b)) (plus-suc-l a b) *> pmap not (ltN-suc (a Nat.+ b))
+         *> pmap (\lam z => z <= a Nat.+ b) (plus-suc-l a b) *> pmap not (ltN-suc (a Nat.+ b))
 
 -- Sums of small numbers of any sign
 
-\func minus-neg {a b : Nat} (p : ltN a b = true) : a Nat.- b = neg (natSub b a) \elim a, b
+\func minus-neg {a b : Nat} (p : a < b) : a Nat.- b = neg (natSub b a) \elim a, b
   | a, 0 => absurd (false/=true (inv (ltN-0-right {a}) *> p))
   | 0, suc b => idp
   | suc a, suc b => minus-neg {a} {b} p
 
-\func absZ-minus (a b : Nat) : leN (absZ (a Nat.- b)) (a Nat.+ b) = true \elim a, b
+\func absZ-minus (a b : Nat) : absZ (a Nat.- b) <= a Nat.+ b \elim a, b
   | a, 0 => leN-refl {a}
-  | 0, suc b => transport (\lam z => leN (suc b) z = true) (inv (plus-0-l (suc b))) (leN-refl {suc b})
+  | 0, suc b => transport (\lam z => suc b <= z = true) (inv (plus-0-l (suc b))) (leN-refl {suc b})
   | suc a, suc b => leN-trans {absZ (a Nat.- b)} {a Nat.+ b} {suc a Nat.+ suc b} (absZ-minus a b)
-      (transport (\lam z => leN (a Nat.+ b) (suc z) = true) (inv (plus-suc-l a b)) (leN-trans {a Nat.+ b} {suc (a Nat.+ b)} {suc (suc (a Nat.+ b))} (leN-suc {a Nat.+ b}) (leN-suc {suc (a Nat.+ b)})))
+      (transport (\lam z => a Nat.+ b <= suc z = true) (inv (plus-suc-l a b)) (leN-trans {a Nat.+ b} {suc (a Nat.+ b)} {suc (suc (a Nat.+ b))} (leN-suc {a Nat.+ b}) (leN-suc {suc (a Nat.+ b)})))
 
-\func absZ-plus (x y : Int) : leN (absZ (x +Z y)) (absZ x Nat.+ absZ y) = true \elim x, y
+\func absZ-plus (x y : Int) : absZ (x +Z y) <= absZ x Nat.+ absZ y \elim x, y
   | pos a, pos b => leN-refl {a Nat.+ b}
   | pos a, neg (suc b) => absZ-minus a (suc b)
-  | neg (suc a), pos b => transport (\lam z => leN (absZ (b Nat.- suc a)) z = true) (plus-comm b (suc a)) (absZ-minus b (suc a))
+  | neg (suc a), pos b => transport (\lam z => absZ (b Nat.- suc a) <= z = true) (plus-comm b (suc a)) (absZ-minus b (suc a))
   | neg (suc a), neg (suc b) => leN-refl {suc a Nat.+ suc b}
 
-\func leZ-of-absZ {x : Int} {A : Nat} (p : leN (absZ x) A = true) : (x <=Z pos A) = true \elim x
+\func leZ-of-absZ {x : Int} {A : Nat} (p : absZ x <= A) : x <=Z pos A \elim x
   | pos n => p
   | neg (suc n) => idp
 
-\func absZ-of-between {x : Int32} {A : Nat} (p : between (neg (suc A)) (pos (suc A)) x = true) : leN (absZ (toZ x)) (suc A) = true
+\func absZ-of-between {x : Int32} {A : Nat} (p : between (neg (suc A)) (pos (suc A)) x = true) : absZ (toZ x) <= suc A
   => abs (toZ x) (and-true p).1 (and-true p).2
   \where
-    \func abs (z : Int) (p : (neg (suc A) <=Z z) = true) (q : (z <=Z pos (suc A)) = true) : leN (absZ z) (suc A) = true \elim z
+    \func abs (z : Int) (p : neg (suc A) <=Z z) (q : z <=Z pos (suc A)) : absZ z <= suc A \elim z
       | pos n => q
       | neg (suc n) => p
 
 -- | `x + y` does not wrap if the absolute values are at most `A` and `B`, with `A + B < 2^31`.
-\func toZ-iadd-small {x y : Int32} {A B : Nat} (xA : leN (absZ (toZ x)) A = true) (yB : leN (absZ (toZ y)) B = true) (small : ltN (A Nat.+ B) 2147483648 = true)
+\func toZ-iadd-small {x y : Int32} {A B : Nat} (xA : absZ (toZ x) <= A) (yB : absZ (toZ y) <= B) (small : A Nat.+ B < 2147483648)
   : toZ (iadd x y) = toZ x +Z toZ y
   => \case isNeg y \as s, idp : isNeg y = s \with {
-    | false, yn => toZ-iadd {x} {y} {A} {B} {A Nat.+ B} yn (leZ-of-absZ xA) (transport (\lam z => leN (absZ z) B = true) (toZ-small yn) yB) (leN-refl {A Nat.+ B}) small
-    | true, yn => \let Y => toZ-high yn \in negative yn Y.1 Y.2 (transport (\lam z => leN (absZ z) B = true) Y.3 yB) xA small *> inv (pmap (toZ x +Z) Y.3)
+    | false, yn => toZ-iadd {x} {y} {A} {B} {A Nat.+ B} yn (leZ-of-absZ xA) (transport (\lam z => absZ z <= B = true) (toZ-small yn) yB) (leN-refl {A Nat.+ B}) small
+    | true, yn => \let Y => toZ-high yn \in negative yn Y.1 Y.2 (transport (\lam z => absZ z <= B = true) Y.3 yB) xA small *> inv (pmap (toZ x +Z) Y.3)
   }
   \where
-    \func negative {x y : Int32} {A B : Nat} (yn : isNeg y = true) (k : Nat) (yk : y Nat.+ suc k = 4294967296) (kB : leN (suc k) B = true)
-      (xA : leN (absZ (toZ x)) A = true) (small : ltN (A Nat.+ B) 2147483648 = true) : toZ (iadd x y) = toZ x +Z neg (suc k)
-      => \let | y0 : ltN 0 y = true => ltN-leN-trans {0} {2147483648} {y} idp yn
+    \func negative {x y : Int32} {A B : Nat} (yn : isNeg y = true) (k : Nat) (yk : y Nat.+ suc k = 4294967296) (kB : suc k <= B)
+      (xA : absZ (toZ x) <= A) (small : A Nat.+ B < 2147483648) : toZ (iadd x y) = toZ x +Z neg (suc k)
+      => \let | y0 : 0 < y => ltN-leN-trans {0} {2147483648} {y} idp yn
               | z : Int32 => ineg y
               | zk : z = {Nat} suc k => ineg-pos y0 *> pmap (\lam m => natSub m y) (inv yk *> plus-comm y (suc k)) *> natSub-plus-r (suc k) y
-              | k-small : ltN (suc k) 2147483648 = true => leN-ltN-trans {suc k} {A Nat.+ B} {2147483648} (leN-trans {suc k} {B} {A Nat.+ B} kB (leN-plus-l {A} {B})) small
+              | k-small : suc k < 2147483648 => leN-ltN-trans {suc k} {A Nat.+ B} {2147483648} (leN-trans {suc k} {B} {A Nat.+ B} kB (leN-plus-l {A} {B})) small
          \in ltN-cases x z
                (\lam lt =>
-                 \let | x-k : ltN x (suc k) = true => transport (\lam z => ltN x z = true) zk lt
+                 \let | x-k : x < suc k => transport (\lam z => x < z = true) zk lt
                       | xn : isNeg x = false => small-of {x} (ltN-trans {x} {suc k} {2147483648} x-k k-small)
                       | d : Nat => natSub (suc k) x
-                      | d-small : leN d 2147483648 = true => leN-trans {d} {suc k} {2147483648} (natSub-le {suc k} {x}) (leN-of-ltN k-small)
+                      | d-small : d <= 2147483648 => leN-trans {d} {suc k} {2147483648} (natSub-le {suc k} {x}) (leN-of-ltN k-small)
                       | e : isub x z = {Nat} natSub 4294967296 d => isub-wrap {x} {z} lt *> pmap (\lam z => natSub 4294967296 (natSub z x)) zk
                  \in toZ-iadd.toZ-of-nat e *> toZ-nat-high {natSub 4294967296 d} (natSub-mono-r {4294967296} {d} {2147483648} d-small)
                        *> pmap neg (natSub-natSub {4294967296} {d} (leN-trans {d} {2147483648} {4294967296} d-small idp))
                        *> inv (pmap (+Z neg (suc k)) (toZ-small xn) *> minus-neg {x} {suc k} x-k))
                (\lam ge =>
-                 \let | k-x : leN (suc k) x = true => transport (\lam z => leN z x = true) zk ge
+                 \let | k-x : suc k <= x => transport (\lam z => z <= x = true) zk ge
                       | r : Nat => natSub x (suc k)
                       | e : isub x z = {Nat} r => isub-small {x} {z} ge *> pmap (natSub x) zk
                  \in \case isNeg x \as s, idp : isNeg x = s \with {
@@ -324,9 +324,9 @@
                      \let | X => toZ-high xn
                           | t : Nat => suc X.1 Nat.+ suc k
                           | rt : r Nat.+ t = 4294967296 => pmap (r Nat.+) (plus-comm (suc X.1) (suc k)) *> inv (plus-assoc r (suc k) (suc X.1)) *> pmap (Nat.+ suc X.1) (natSub-plus {x} {suc k} k-x) *> X.2
-                          | t-small : leN t 2147483648 = true => leN-trans {t} {A Nat.+ B} {2147483648} (leN-plus {suc X.1} {A} {suc k} {B} (transport (\lam z => leN (absZ z) A = true) X.3 xA) kB) (leN-of-ltN small)
-                          | high : leN 2147483648 r = true => ltN-cases r 2147483648
-                              (\lam lt => absurd (false/=true (transport (\lam z => ltN z 4294967296 = true) rt (ltN-plus {r} {2147483648} {t} {2147483648} lt t-small)))) (\lam ge => ge)
+                          | t-small : t <= 2147483648 => leN-trans {t} {A Nat.+ B} {2147483648} (leN-plus {suc X.1} {A} {suc k} {B} (transport (\lam z => absZ z <= A = true) X.3 xA) kB) (leN-of-ltN small)
+                          | high : 2147483648 <= r => ltN-cases r 2147483648
+                              (\lam lt => absurd (false/=true (transport (\lam z => z < 4294967296 = true) rt (ltN-plus {r} {2147483648} {t} {2147483648} lt t-small)))) (\lam ge => ge)
                      \in toZ-iadd.toZ-of-nat e *> toZ-nat-high {r} high
                            *> pmap neg (pmap (\lam m => natSub m r) (inv rt *> plus-comm r t) *> natSub-plus-r t r)
                            *> inv (pmap (+Z neg (suc k)) X.3)

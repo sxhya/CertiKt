@@ -190,7 +190,7 @@
 \func arrGet {A : \Type} (c : Codec A) (r : Ref) (\strict i : Int32) : KM A => \lam h => at c i (getObj h r) h
   \where {
     \func at {A : \Type} (c : Codec A) (i : Int32) (o : Maybe Obj) (h : Heap) : Outcome A \elim o
-      | just (oArr k n es) => inBounds c i k es (ltN i n) h
+      | just (oArr k n es) => inBounds c i k es (i < n) h
       | _ => unsupported dangling
 
     \func inBounds {A : \Type} (c : Codec A) (i : Int32) (k : ArrKind) (es : Trie Val) (b : Bool) (h : Heap) : Outcome A \elim b
@@ -201,7 +201,7 @@
 \func arrSet {A : \Type} (c : Codec A) (r : Ref) (\strict i : Int32) (\strict a : A) : KM (\Sigma) => \lam h => at c r i a (getObj h r) h
   \where {
     \func at {A : \Type} (c : Codec A) (r : Ref) (i : Int32) (a : A) (o : Maybe Obj) (h : Heap) : Outcome (\Sigma) \elim o
-      | just (oArr k n es) => inBounds c r i a k n es (ltN i n) h
+      | just (oArr k n es) => inBounds c r i a k n es (i < n) h
       | _ => unsupported dangling
 
     \func inBounds {A : \Type} (c : Codec A) (r : Ref) (i : Int32) (a : A) (k : ArrKind) (n : Nat) (es : Trie Val) (b : Bool) (h : Heap)
@@ -264,10 +264,10 @@
       | suc n => tforce (tset (stored c d n es) (suc n) (c.enc (maybe d (\lam x => x) (tget es (suc n)))))
 
     \func sameVal (a b : Val) : Bool \elim a, b
-      | vInt x, vInt y => eqN x y
-      | vChar x, vChar y => eqN x y
+      | vInt x, vInt y => x == y
+      | vChar x, vChar y => x == y
       | vBool x, vBool y => beq x y
-      | vRef x, vRef y => eqN x y
+      | vRef x, vRef y => x == y
       | vNull, vNull => true
       | vUnit, vUnit => true
       | _, _ => false
