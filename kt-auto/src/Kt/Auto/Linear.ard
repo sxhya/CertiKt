@@ -1,0 +1,162 @@
+-- | The checker behind `kt-linarith` and `kt-auto`: linear arithmetic on `Nat` by reflection.
+--
+-- The tactic (Java, `meta/`) looks for multipliers `m` such that the sum of the facts `l <= r`, each taken `m` times,
+-- is absurd: every variable occurs at least as often on the left as on the right, and the constant on the left is
+-- larger. It is not trusted: what it finds is a term `refute e facts holds idp`, where `idp` proves by evaluation that
+-- `check facts` is `true`, and `refute` is proved here.
+--
+-- Literals near 2^32 occur in most facts about `Int`s. That is fine for `a + b <= 4294967296`, but no fact may add one to
+-- an unknown number, on either side: Arend unfolds `x + 4294967296` and `4294967296 + x` alike into that many `suc`s when
+-- it compares them (kotlin-shared README, "Evaluation").
+\import Kt.Base
+\import Kt.Lemmas
+\import Kt.Arith
+\import Kt.Ring
+\open Nat (+, *)
+
+-- | Numbers: the values of the variables, or their coefficients.
+\data Row | end | cell Nat Row
+
+-- | A linear expression, which `ev` evaluates to the term that it was read from.
+\data Lin
+  | var Nat
+  | num Nat
+  | succ Lin
+  | plus Lin Lin
+  | times Nat Lin
+  | timesR Lin Nat
+
+\func value (e : Row) (i : Nat) : Nat \elim e, i
+  | end, _ => 0
+  | cell x _, 0 => x
+  | cell _ e, suc i => value e i
+
+\func ev (e : Row) (t : Lin) : Nat \elim t
+  | var i => value e i
+  | num n => n
+  | succ t => suc (ev e t)
+  | plus s t => ev e s + ev e t
+  | times n t => n * ev e t
+  | timesR t n => ev e t * n
+
+-- Coefficients
+
+\func dot (c e : Row) : Nat \elim c, e
+  | end, _ => 0
+  | cell _ _, end => 0
+  | cell n c, cell x e => n * x + dot c e
+
+\func unit (i : Nat) : Row
+  | 0 => cell 1 end
+  | suc i => cell 0 (unit i)
+
+\func add (a b : Row) : Row \elim a, b
+  | end, b => b
+  | cell m a, end => cell m a
+  | cell m a, cell n b => cell (m + n) (add a b)
+
+\func scale (k : Nat) (a : Row) : Row \elim a
+  | end => end
+  | cell n a => cell (k * n) (scale k a)
+
+-- | The constant of a linear expression, and the coefficients of its variables.
+\func constant (t : Lin) : Nat
+  | var _ => 0
+  | num n => n
+  | succ t => suc (constant t)
+  | plus s t => constant s + constant t
+  | times n t => n * constant t
+  | timesR t n => n * constant t
+
+\func coefs (t : Lin) : Row
+  | var i => unit i
+  | num _ => end
+  | succ t => coefs t
+  | plus s t => add (coefs s) (coefs t)
+  | times n t => scale n (coefs t)
+  | timesR t n => scale n (coefs t)
+
+\func dot-unit (i : Nat) (e : Row) : dot (unit i) e = value e i \elim i, e
+  | 0, end => idp
+  | 0, cell x e => mul-1-l x
+  | suc i, end => idp
+  | suc i, cell x e => pmap (`+ dot (unit i) e) (mul-0-l x) *> plus-0-l _ *> dot-unit i e
+
+\func middle (a b c d : Nat) : (a + b) + (c + d) = (a + c) + (b + d)
+  => plus-assoc a b (c + d) *> pmap (a +) (inv (plus-assoc b c d) *> pmap (`+ d) (plus-comm b c) *> plus-assoc c b d) *> inv (plus-assoc a c (b + d))
+
+\func dot-add (a b e : Row) : dot (add a b) e = dot a e + dot b e \elim a, b, e
+  | end, b, e => inv (plus-0-l _)
+  | cell m a, end, end => idp
+  | cell m a, end, cell x e => idp
+  | cell m a, cell n b, end => idp
+  | cell m a, cell n b, cell x e => pmap2 (+) (mul-distrib-r m n x) (dot-add a b e) *> middle (m * x) (n * x) (dot a e) (dot b e)
+
+\func dot-scale (k : Nat) (a e : Row) : dot (scale k a) e = k * dot a e \elim a, e
+  | end, _ => idp
+  | cell n a, end => idp
+  | cell n a, cell x e => pmap2 (+) (mul-assoc k n x) (dot-scale k a e) *> inv (mul-distrib-l k (n * x) (dot a e))
+
+-- | An expression is its constant plus its variables.
+\func ev-split (e : Row) (t : Lin) : ev e t = constant t + dot (coefs t) e \elim t
+  | var i => inv (plus-0-l _ *> dot-unit i e)
+  | num n => idp
+  | succ t => pmap suc (ev-split e t) *> inv (plus-suc-l (constant t) (dot (coefs t) e))
+  | plus s t => pmap2 (+) (ev-split e s) (ev-split e t) *> middle (constant s) (dot (coefs s) e) (constant t) (dot (coefs t) e)
+      *> pmap (constant s + constant t +) (inv (dot-add (coefs s) (coefs t) e))
+  | times n t => scaled n t
+  | timesR t n => mul-comm (ev e t) n *> scaled n t
+  \where
+    \func scaled {e : Row} (n : Nat) (t : Lin) : n * ev e t = n * constant t + dot (scale n (coefs t)) e
+      => pmap (n *) (ev-split e t) *> mul-distrib-l n (constant t) (dot (coefs t) e) *> pmap (n * constant t +) (inv (dot-scale n (coefs t) e))
+
+-- Facts
+
+-- | Facts `l <= r`, each with how often it is used.
+\data Facts | none | fact (m : Nat) (l r : Lin) Facts
+
+\func Hold (e : Row) (fs : Facts) : \Set0 \elim fs
+  | none => \Sigma
+  | fact _ l r fs => \Sigma (ev e l <= ev e r) (Hold e fs)
+
+\func left-sum (fs : Facts) : Lin
+  | none => num 0
+  | fact m l _ fs => plus (times m l) (left-sum fs)
+
+\func right-sum (fs : Facts) : Lin
+  | none => num 0
+  | fact m _ r fs => plus (times m r) (right-sum fs)
+
+\func sum-holds {e : Row} (fs : Facts) (h : Hold e fs) : ev e (left-sum fs) <= ev e (right-sum fs) \elim fs
+  | none => idp
+  | fact m l r fs => leN-plus (leN-mul-r {m} h.1) (sum-holds fs h.2)
+
+-- | Every coefficient of `a` is at most that of `b`.
+\func below (a b : Row) : Bool \elim a, b
+  | end, _ => true
+  | cell m a, end => m <= 0 and below a end
+  | cell m a, cell n b => m <= n and below a b
+
+\func below-dot (a b e : Row) (p : below a b = true) : dot a e <= dot b e \elim a, b, e
+  | end, b, e => leN-0 {dot b e}
+  | cell m a, end, end => idp
+  | cell m a, end, cell x e =>
+    leN-plus {m * x} {0} {dot a e} {0} (transport (\lam z => m * x <= z = true) (mul-0-l x) (leN-mul-l {m} {0} {x} (and-true p).1)) (below-dot a end e (and-true p).2)
+  | cell m a, cell n b, end => idp
+  | cell m a, cell n b, cell x e => leN-plus {m * x} {n * x} (leN-mul-l {m} {n} {x} (and-true p).1) (below-dot a b e (and-true p).2)
+
+\func check (fs : Facts) : Bool
+  => constant (right-sum fs) < constant (left-sum fs) and below (coefs (right-sum fs)) (coefs (left-sum fs))
+
+-- | Facts whose sum is absurd do not hold together.
+\func refute (e : Row) (fs : Facts) (h : Hold e fs) (ok : check fs = true) : Empty
+  => \let | l => left-sum fs
+          | r => right-sum fs
+          | lt : constant r + dot (coefs r) e < constant l + dot (coefs l) e => ltN-plus (and-true ok).1 (below-dot (coefs r) (coefs l) e (and-true ok).2)
+          | le : constant l + dot (coefs l) e <= constant r + dot (coefs r) e
+              => transport (\lam z => z <= constant r + dot (coefs r) e = true) (ev-split e l) (transport (\lam z => ev e l <= z = true) (ev-split e r) (sum-holds fs h))
+     \in false/=true (inv (leN-elim le) *> lt)
+
+-- | `l <= r`, since with `r < l` the facts would be absurd.
+\func prove-le (e : Row) (l r : Lin) (m : Nat) (fs : Facts) (h : Hold e fs) (ok : check (fact m (succ r) l fs) = true) : ev e l <= ev e r
+  => ltN-cases (ev e r) (ev e l) (\lam lt => absurd (refute e (fact m (succ r) l fs) (ltN-to-leN lt, h) ok)) (\lam ge => ge)

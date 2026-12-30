@@ -97,7 +97,7 @@ fun main(args: Array<String>) {
     val axioms = axioms(repoRoot)
     if (axioms.isNotEmpty()) {
         println()
-        println("Axioms are not allowed in kotlin-shared, specifications or proofs, since they could make anything provable:")
+        println("Axioms are not allowed in kotlin-shared, kt-auto, specifications or proofs, since they could make anything provable:")
         axioms.forEach { println("  $it") }
     }
     // Arend checks the repository's copy, which proofs resolve; if it is stale there is nothing to check yet.
@@ -133,9 +133,9 @@ private fun sync(generated: File, library: File, paths: List<String>) {
     }
 }
 
-/** `\axiom` declarations in kotlin-shared, the specifications and the proofs, as `file:line`. */
+/** `\axiom` declarations in kotlin-shared, kt-auto, the specifications and the proofs, as `file:line`. */
 private fun axioms(repoRoot: File): List<String> {
-    val roots = listOf(File(repoRoot, "kotlin-shared/src"), File(repoRoot, "samples/proofs/src"), File(repoRoot, "samples/problems"))
+    val roots = listOf(File(repoRoot, "kotlin-shared/src"), File(repoRoot, "kt-auto/src"), File(repoRoot, "samples/proofs/src"), File(repoRoot, "samples/problems"))
     return roots.flatMap { root -> root.walk().filter { it.isFile && it.extension == "ard" }.toList() }.flatMap { file ->
         ArendSource(file.readText()).axiomLines.map { "${file.relativeTo(repoRoot).path}:$it" }
     }

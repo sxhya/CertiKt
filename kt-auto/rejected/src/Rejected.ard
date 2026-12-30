@@ -1,0 +1,17 @@
+-- | Goals that do not hold. The tactic has to say so for each, and soon: the build expects one error per goal.
+\import Kt.Auto
+\import Kt.Base
+\import Kt.Int32
+\import Kt.Pure
+\import Kt.Spec
+\import Kt.Lemmas
+\import Kt.Arith
+
+\func n1 {a b : Nat} (p : a <= b) : a < b => kt-auto
+\func n2 {a b : Int32} (p : a <= 2000000000) (q : b <= 2000000000) : iadd a b <= 2147483647 => kt-auto
+\func n3 {a b : Int32} (p : ilt a b) : a < b => kt-auto
+\func n4 {a : Int32} : idec a < a => kt-auto
+\func n5 {xs : Arr Int32} {i : Int32} (p : i <= alen xs) : i < alen xs => kt-auto
+\func n6 {a b : Nat} : natSub a b Nat.+ b = a => kt-auto
+\func n7 : Empty => kt-auto
+\func n8 {a b c d : Nat} (o : Or (a < b) (b < c)) (o' : Or (c < d) (d < a)) : natMax (natMax a b) (natMax c d) < natMin (natSub a b) c => kt-auto

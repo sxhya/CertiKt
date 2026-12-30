@@ -115,13 +115,16 @@ goals in `SolutionGoals`, with them the contracts and termination, and from thos
 `statement`. All 23 statements are proved. `checkSamples` checks each claimed proof against the obligation
 it claims, and rejects axioms. The proofs are not
 in the problem directories because Arend library and module names cannot start with a digit. It
-depends on `kotlin-shared`, `kt2ard-samples` and the matching `arend-lib.zip` in the repository
+depends on `kotlin-shared`, `kt-auto`, `kt2ard-samples` and the matching `arend-lib.zip` in the repository
 root (see the [build instructions](../README.md#building-and-checking)). By hand, from the
 repository root:
 
 ```sh
+./gradlew :kt2ard:compileKtAuto   # once, and after a change in kt-auto/meta
 arend -L . -L samples samples/proofs
 ```
+
+The proofs of 005 and 030 leave their loops to the tactic [`kt-auto`](../kt-auto/README.md).
 
 In IntelliJ, make the same arend-lib version available to the Arend plugin and import
 `kotlin-shared`, `samples/kt2ard-samples` and `samples/proofs` as Arend modules.

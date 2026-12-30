@@ -89,7 +89,7 @@ memoises. Measured rules, which the library follows (`Kt.Trie` has the details):
 
 - No definition forms a sum of an unknown number and a large literal. Arend's normaliser computes
   `x + n`, for a literal `n` and an `x` that is not one, as `n` nested `suc`s around `x`, even when it
-  only needs the head (`NormalizeVisitor.normalizePlus`): `i + 4294967295` is four billion objects, and
+  only needs the head (`NormalizeVisitor.normalizePlus`): `i + 4294967295` (and `4294967295 + i` alike) is four billion objects, and
   the proof runs out of memory. Subtraction, `*`, `div` and `mod` do not expand their literals. So:
   - `iadd` computes `a + b` as `isub a (ineg b)`. A `downTo` loop steps by `neg32 1`, and
     `iadd i (neg32 1)` is then exactly `isub i 1`; a large constant such as `1000000007` is harmless.

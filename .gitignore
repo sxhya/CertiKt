@@ -5,3 +5,4 @@ build/
 *.iml
 .arend/
 /arend-lib.zip
+/kt-auto/ext/

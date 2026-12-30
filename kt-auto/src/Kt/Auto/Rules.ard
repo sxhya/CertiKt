@@ -1,0 +1,201 @@
+-- | What `kt-linarith` and `kt-auto` know about the operations of translated code.
+--
+-- A *rule* for a function `f` takes `f`'s explicit arguments and then side conditions, which the tactic proves from what
+-- it knows: when `f a b` occurs in a goal or a hypothesis and they hold, the conclusion is one more fact. So a new
+-- operation needs a lemma here and a line in the tables of `meta/.../Rules.java`, and no code.
+--
+-- - *Value rules* say what a number is, `iadd a b = {Nat} a + b`.
+-- - *Test rules* say what a boolean is, `ilt a b = (a < b)`.
+-- - *Case rules* have an `Or` for a conclusion. `kt-auto` splits on it if the goal does not follow otherwise.
+--
+-- No conclusion adds a literal near 2^32 to an unknown number (see Kt.Auto.Linear).
+\import Kt.Base
+\import Kt.Int32
+\import Kt.Pure
+\import Kt.Spec
+\import Kt.Lemmas
+\import Kt.Arith
+\import Kt.Ring
+\import Kt.Integers
+\import Kt.Arrays (fin-eqN)
+\open Nat (+, *, div, mod)
+
+-- Value rules: Int32
+
+\func iadd-value (a b : Int32) (p : a + b < 4294967296) : iadd a b = {Nat} a + b => iadd-small p
+
+-- | `a + b` for a literal `b = -k`, such as the step `neg32 1` of a loop that counts down. The tactic finds `k`.
+\func iadd-minus (a b : Int32) (k : Nat) (e : ineg b = {Nat} k) (p : k <= a) : iadd a b + k = a
+  => transport (\lam z => iadd a b + z = a) e (isub-value a (ineg b) (transport (\lam z => z <= a = true) (inv e) p))
+
+\func isub-value (a b : Int32) (p : b <= a) : isub a b + b = a => pmap (`+ b) (isub-small p) *> natSub-plus p
+
+-- | `a - b` below 0 wraps around to a negative value.
+\func isub-below (a b : Int32) (p : a < b) (q : b <= 2147483648) : 2147483648 <= isub a b => isub-neg p q
+
+\func ineg-value (b : Int32) (p : 0 < b) : ineg b + b = 4294967296
+  => pmap (`+ b) (ineg-pos p) *> natSub-plus (leN-of-ltN (fin-lt b))
+
+\func imul-value (a b : Int32) (p : a * b < 4294967296) : imul a b = {Nat} a * b => imul-small p
+
+\func imax-value (a b : Int32) (p : a < 2147483648) (q : b < 2147483648) : imax a b = {Nat} natMax a b => imax-small (small-of p) (small-of q)
+\func imax-neg-l (a b : Int32) (p : 2147483648 <= a) (q : b < 2147483648) : imax a b = {Nat} b => fin-nat (imax-neg-left {a} {b} p (small-of q))
+\func imin-value (a b : Int32) (p : a < 2147483648) (q : b < 2147483648) : imin a b = {Nat} natMin a b => imin-small (small-of p) (small-of q)
+
+\func iquot-value (a b : Int32) (p : a < 2147483648) (q : b < 2147483648) : iquot a b = {Nat} a div b
+  => rewrite2 (\lam s t => if (s xor t) (ineg (quot s t)) (quot s t) = {Nat} a div b) (small-of p) (small-of q)
+       (mod-small {a div b} {4294967296} (leN-ltN-trans (div-le a b) (fin-lt a)))
+  \where {
+    \func quot (s t : Bool) : Int32 => (if s (natSub 4294967296 a) a div if t (natSub 4294967296 b) b) mod 4294967296
+
+    \func rewrite2 (P : Bool -> Bool -> \Type) (p : isNeg a = false) (q : isNeg b = false) (h : P false false) : P (isNeg a) (isNeg b)
+      => transport (P __ (isNeg b)) (inv p) (transport (P false) (inv q) h)
+
+    \func div-le (a b : Nat) : a div b <= a \elim b
+      | 0 => leN-refl {a}
+      | suc b => leN-trans {a div suc b} {suc b * (a div suc b)} {a} (leN-one b (a div suc b))
+                   (transport (\lam z => suc b * (a div suc b) <= z = true) (Nat.divModProp a (suc b)) (leN-plus-r {suc b * (a div suc b)} {a mod suc b}))
+
+    \func leN-one (b q : Nat) : q <= suc b * q => transport (\lam z => q <= z = true) (inv (mul-suc-l b q)) (leN-plus-l {b * q} {q})
+  }
+
+\func irem-value (a b : Int32) (p : a < 2147483648) (q : b < 2147483648) (r : 0 < b) : irem a b = {Nat} a mod b
+  => iquot-value.rewrite2 {a} {b} (\lam s t => if s (ineg (rest s t)) (rest s t) = {Nat} a mod b) (small-of p) (small-of q)
+       (mod-small {a mod b} {4294967296} (ltN-trans {a mod b} {b} {4294967296} (mod-below a b r) (fin-lt b)))
+  \where
+    \func rest (s t : Bool) : Int32 => (if s (natSub 4294967296 a) a mod if t (natSub 4294967296 b) b) mod 4294967296
+
+\func aSize-value {A : \Type} (xs : Arr A) (p : alen xs < 4294967296) : aSize xs = {Nat} alen xs => aSize-small p
+
+-- Value rules: Nat
+
+\func natSub-value (a b : Nat) (p : b <= a) : natSub a b + b = a => natSub-plus p
+\func natSub-none (a b : Nat) (p : a <= b) : natSub a b = 0 => natSub-zero p
+\func natMax-r (a b : Nat) (p : a <= b) : natMax a b = b => natMax-eq-r p
+\func natMax-l (a b : Nat) (p : b <= a) : natMax a b = a => natMax-eq-l p
+\func natMin-l (a b : Nat) (p : a <= b) : natMin a b = a => natMin-eq-l p
+\func natMin-r (a b : Nat) (p : b <= a) : natMin a b = b => natMin-eq-r p
+-- What holds whichever is larger, so that most goals need no case split.
+\func natSub-bounds (a b : Nat) : \Sigma (natSub a b <= a) (a <= natSub a b + b)
+  => (natSub-le {a} {b}, ltN-cases a b (\lam p => leN-trans {a} {b} {natSub a b + b} (leN-of-ltN p) (leN-plus-l {natSub a b} {b})) (\lam p => eq-ge (natSub-plus p)))
+\func natMax-bounds (a b : Nat) : \Sigma (a <= natMax a b) (b <= natMax a b) => (natMax-ge-l {a} {b}, natMax-ge-r {a} {b})
+\func natMin-bounds (a b : Nat) : \Sigma (natMin a b <= a) (natMin a b <= b) => (natMin-le-l {a} {b}, natMin-le-r {a} {b})
+\func natPred-value (n : Nat) (p : 0 < n) : suc (natPred n) = n => suc-natPred-pos p
+\func natPred-none (n : Nat) (p : n <= 0) : natPred n = 0 => pmap natPred (leN-0-eq p)
+
+\func mod-value (n m : Nat) (p : n < m) : n mod m = n => mod-small p
+\func mod-below (n m : Nat) (p : 0 < m) : n mod m < m \elim m
+  | 0 => absurd (false/=true p)
+  | suc m => fin-lt {suc m} (n mod suc m)
+\func div-mod (n m : Nat) : m * (n div m) + n mod m = n => Nat.divModProp n m
+
+-- Case rules
+
+\func natSub-cases (a b : Nat) : Or (\Sigma (b <= a) (natSub a b + b = a)) (\Sigma (a < b) (natSub a b = 0))
+  => ltN-cases a b (\lam p => inr (p, natSub-zero (leN-of-ltN p))) (\lam p => inl (p, natSub-plus p))
+\func natMax-cases (a b : Nat) : Or (\Sigma (a < b) (natMax a b = b)) (\Sigma (b <= a) (natMax a b = a))
+  => ltN-cases a b (\lam p => inl (p, natMax-eq-r (leN-of-ltN p))) (\lam p => inr (p, natMax-eq-l p))
+\func natMin-cases2 (a b : Nat) : Or (\Sigma (a < b) (natMin a b = a)) (\Sigma (b <= a) (natMin a b = b))
+  => ltN-cases a b (\lam p => inl (p, natMin-eq-l (leN-of-ltN p))) (\lam p => inr (p, natMin-eq-r p))
+\func natPred-cases (n : Nat) : Or (\Sigma (0 < n) (suc (natPred n) = n)) (\Sigma (n = 0) (natPred n = 0)) \elim n
+  | 0 => inr (idp, idp)
+  | suc n => inl (idp, idp)
+\func if-cases-rule {A : \Type} (c : Bool) (x y : A) : Or (\Sigma (c = true) (if c x y = x)) (\Sigma (c = false) (if c x y = y)) \elim c
+  | true => inl (idp, idp)
+  | false => inr (idp, idp)
+
+-- Test rules
+
+\func ilt-test (a b : Int32) (p : a < 2147483648) (q : b < 2147483648) : ilt a b = (a < b) => ilt-small (small-of p) (small-of q)
+\func ilt-neg (a b : Int32) (p : 2147483648 <= a) (q : b < 2147483648) : ilt a b = true
+  => transport (\lam s => iltSign s (isNeg b) (a < b) = true) (inv p) (transport (\lam s => iltSign true s (a < b) = true) (inv (small-of q)) idp)
+\func ilt-pos (a b : Int32) (p : a < 2147483648) (q : 2147483648 <= b) : ilt a b = false
+  => transport (\lam s => iltSign s (isNeg b) (a < b) = false) (inv (small-of p)) (transport (\lam s => iltSign false s (a < b) = false) (inv q) idp)
+\func if-true-test {A : \Type} (c : Bool) (x y : A) (p : c = true) : if c x y = x => if-then p
+\func if-false-test {A : \Type} (c : Bool) (x y : A) (p : c = false) : if c x y = y => if-else p
+
+-- Products, and elements at equal indices
+
+\func nth-equal {A : \Type} (xs : Arr A) (i j : Nat) (p : i <= j) (q : j <= i) : nth xs i = nth xs j => pmap (nth xs) (leN-antisym p q)
+\func equal-arguments (f : Nat -> Nat -> Nat) (a b c d : Nat) (p : a <= c) (p' : c <= a) (q : b <= d) (q' : d <= b) : f a b = f c d
+  => pmap2 f (leN-antisym p p') (leN-antisym q q')
+\func natMin-swap (a b : Nat) : natMin a b = natMin b a => natMin-comm {a} {b}
+\func natMax-swap (a b : Nat) : natMax a b = natMax b a
+  => leN-antisym (natMax-le (natMax-ge-r {b} {a}) (natMax-ge-l {b} {a})) (natMax-le (natMax-ge-r {a} {b}) (natMax-ge-l {a} {b}))
+\func mul-swap (a b : Nat) : a * b = b * a => mul-comm a b
+\func mul-bound (a b A B : Nat) (p : a <= A) (q : b <= B) : a * b <= A * B => leN-mul p q
+
+-- Unbounded integers that are not negative, `x = pos n`
+
+\func toZ-pos (x : Int32) (p : suc x <= 2147483648) : toZ x = pos x => toZ-small (small-of (leN-to-ltN {x} {2147483648} p))
+\func plusZ-pos {x y : Int} {a b : Nat} (p : x = pos a) (q : y = pos b) : x +Z y = pos (a + b) => pmap2 (+Z) p q
+\func mulZ-pos {x y : Int} {a b : Nat} (p : x = pos a) (q : y = pos b) : x *Z y = pos (a * b) => pmap2 (*Z) p q
+\func maxZ-pos' {x y : Int} {a b : Nat} (p : x = pos a) (q : y = pos b) : maxZ x y = pos (natMax a b) => pmap2 maxZ p q *> maxZ-pos
+\func minZ-pos' {x y : Int} {a b : Nat} (p : x = pos a) (q : y = pos b) : minZ x y = pos (natMin a b) => pmap2 minZ p q *> minZ-pos
+\func leZ-test {x y : Int} {a b : Nat} (p : x = pos a) (q : y = pos b) : (x <=Z y) = (a <= b) => pmap2 (<=Z) p q
+\func pos-eq {x y : Int} {a b : Nat} (p : x = pos a) (q : y = pos b) (e : x = y) : a = b => pmap absZ (inv p *> e *> q)
+\func eq-pos {x y : Int} {a b : Nat} (p : x = pos a) (q : y = pos b) (e : a = b) : x = y => p *> pmap pos e *> inv q
+\func subZ-pos {x y : Int} {a b : Nat} (p : x = pos a) (q : y = pos b) (le : b <= a) : x -Z y = pos (natSub a b) => pmap2 (-Z) p q *> pos-sub le
+-- | `max(0, x - y)`, whichever is larger.
+\func excessZ-pos {z x y : Int} {a b : Nat} (o : z = pos 0) (p : x = pos a) (q : y = pos b) : maxZ z (x -Z y) = pos (natSub a b)
+  => pmap2 maxZ o (pmap2 (-Z) p q) *> maxZ0-sub
+-- | `toZ x` is not negative: then neither is `x`, so its value is known.
+\func toZ-lower {x : Int32} {y : Int} {n : Nat} (q : y = pos n) (p : (y <=Z toZ x) = true) : x < 2147483648
+  => small-lt (isNeg-of-geZ (leZ-trans {pos 0} {pos n} {toZ x} (leN-0 {n}) (transport (\lam z => (z <=Z toZ x) = true) q p)))
+
+-- How facts are read, and goals proved
+
+\func clash {b : Bool} (p : b = true) (q : b = false) : Empty => false/=true (inv q *> p)
+
+\func fin-nat {n : Nat} {x y : Fin n} (e : x = y) : x = {Nat} y => pmap {Fin n} {Nat} (\lam z => z) e
+
+\func fin-range {n : Nat} (x : Fin n) : suc x <= n => ltN-to-leN (fin-lt x)
+
+\func lt-le {a b : Nat} (p : a < b) : suc a <= b => ltN-to-leN p
+\func not-lt-le {a b : Nat} (p : a < b = false) : b <= a => leN-intro p
+\func not-le-le {a b : Nat} (p : a <= b = false) : suc b <= a => ltN-to-leN (ltN-of-not-leN p)
+\func eq-le {a b : Nat} (p : a = b) : a <= b => transport (\lam z => a <= z = true) p (leN-refl {a})
+\func eq-ge {a b : Nat} (p : a = b) : b <= a => eq-le (inv p)
+\func eqN-le {a b : Nat} (p : a == b) : a <= b => eq-le (eqN-eq p)
+\func eqN-ge {a b : Nat} (p : a == b) : b <= a => eq-ge (eqN-eq p)
+\func eqN-cases {a b : Nat} (p : a == b = false) : Or (a < b) (b < a)
+  => ltN-cases a b inl (\lam q => inr (leN-neq-lt q (eqN-sym *> p)))
+
+\func le-lt {a b : Nat} (p : suc a <= b) : a < b => leN-to-ltN p
+\func le-not-lt {a b : Nat} (p : b <= a) : a < b = false => leN-elim p
+\func lt-not-le {a b : Nat} (p : suc b <= a) : a <= b = false => pmap not (leN-to-ltN p)
+\func le-eq {a b : Nat} (p : a <= b) (q : b <= a) : a == b => transport (\lam z => a == z = true) (leN-antisym p q) (eqN-refl {a})
+\func lt-neq {a b : Nat} (p : suc a <= b) : a == b = false => eqN-ltN (leN-to-ltN p)
+\func gt-neq {a b : Nat} (p : suc b <= a) : a == b = false => eqN-sym *> eqN-ltN (leN-to-ltN p)
+\func le-fin {n : Nat} {x y : Fin n} (p : x <= y) (q : y <= x) : x = y => fin-eqN (le-eq p q)
+
+\func and-false-cases {a b : Bool} (p : a and b = false) : Or (a = false) (b = false) \elim a
+  | true => inr p
+  | false => inl idp
+\func or-true-cases {a b : Bool} (p : a or b = true) : Or (a = true) (b = true) \elim a
+  | true => inl idp
+  | false => inr p
+\func or-false-both' {a b : Bool} (p : a or b = false) : \Sigma (a = false) (b = false) \elim a
+  | true => absurd (false/=true (inv p))
+  | false => (idp, p)
+\func and-false-l {a b : Bool} (p : a = false) : a and b = false => pmap (`and b) p
+\func and-false-r {a b : Bool} (p : b = false) : a and b = false \elim a
+  | true => p
+  | false => idp
+\func or-true-l {a b : Bool} (p : a = true) : a or b = true => pmap (`or b) p
+\func or-true-r {a b : Bool} (p : b = true) : a or b = true \elim a
+  | true => idp
+  | false => p
+\func or-both-false {a b : Bool} (p : a = false) (q : b = false) : a or b = false => or-false-both p q
+\func not-of-false {a : Bool} (p : a = false) : not a = true => pmap not p
+\func not-of-true {a : Bool} (p : a = true) : not a = false => pmap not p
+\func bool-of {a b v : Bool} (r : a = b) (p : b = v) : a = v => r *> p
+\func bool-to {a b v : Bool} (r : a = b) (p : a = v) : b = v => inv r *> p
+
+\func or-split {A B C : \Type} (o : Or A B) (f : A -> C) (g : B -> C) : C \elim o
+  | inl a => f a
+  | inr b => g b
+
+\func bool-cases (b : Bool) : Or (b = true) (b = false) \elim b
+  | true => inl idp
+  | false => inr idp

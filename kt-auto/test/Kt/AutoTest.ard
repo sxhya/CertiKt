@@ -1,0 +1,57 @@
+-- | Goals of the kinds that proofs about translated code have, each proved by the tactic alone.
+\import Kt.Auto
+\import Kt.Base
+\import Kt.Int32
+\import Kt.Pure
+\import Kt.Spec
+\import Kt.Lemmas
+\import Kt.Arith
+\open Nat (+, *)
+
+-- kt-linarith: Nat
+
+\func trans {a b c : Nat} (p : a < b) (q : b <= c) : a < c => kt-linarith
+\func integers {a b : Nat} (p : a < b) (q : b < suc (suc a)) : b = suc a => kt-linarith
+\func scaled {a b c : Nat} (p : 2 * a + c <= b) (q : b <= 3 + c) : a <= 1 => kt-linarith
+\func negated {a b : Nat} (p : a < b = false) (q : a <= b) : a == b => kt-linarith
+\func in-context {a b : Nat} (f : a < b -> Empty) (p : b <= a) : a < b = false => kt-linarith
+\func absurd-case {A : \Type} {n : Nat} (p : n < 0) : A => kt-linarith
+\func large {a b : Nat} (p : a <= 100000) (q : b <= 100000) : a + b < 4294967296 => kt-linarith
+\func given {a b c : Nat} (f : \Pi (n : Nat) -> n < b -> n < c) (p : a < b) : suc a <= c => kt-linarith (f a p)
+
+-- kt-linarith: Int32
+
+\func bounds {xs : Arr Int32} {lo hi : Int32} (n : alen xs <= 100000) (c : ilt lo hi) (h : hi < alen xs) (l : lo <= hi) : lo < alen xs => kt-linarith
+\func inc {i : Int32} {n : Nat} (p : i < n) (q : n <= 100000) : iinc i <= n => kt-linarith
+\func inc-value {i : Int32} (p : i <= 100000) : iadd i 1 = {Nat} suc i => kt-linarith
+\func dec {i j : Int32} (p : i < j) : idec j < j => kt-linarith
+\func dec-wraps {i : Int32} (p : 0 < i) : iadd i (neg32 1) < i => kt-linarith
+\func half {lo hi : Int32} (p : lo <= hi) (q : hi <= 1000000000) : lo <= iquot (iadd lo hi) 2 => kt-linarith
+\func half' {lo hi : Int32} (p : lo < hi) (q : hi <= 1000000000) : iquot (iadd lo hi) 2 < hi => kt-linarith
+\func size {xs : Arr Int32} (p : 1 <= alen xs) (q : alen xs <= 100000) : isub (aSize xs) 1 < alen xs => kt-linarith
+\func product {a b : Int32} (p : a <= 10000) (q : b <= 100000) : imul a b < 2147483648 => kt-linarith
+\func signed {a b : Int32} (p : between 0 100 a) (q : between 0 100 b) : toZ (iadd a b) <=Z pos 200 => kt-linarith
+\func sum-value {a b : Int32} (p : between 0 100 a) (q : between 0 100 b) : toZ (iadd a b) = toZ a +Z toZ b => kt-linarith
+\func not-empty {xs : Arr Int32} (p : 2 <= alen xs) (q : alen xs <= 100000) : aIsEmpty xs = false => kt-linarith
+
+-- kt-auto
+
+\func both {a b : Nat} (p : a < b) : a <= b and not (b <= a) => kt-auto
+\func intro : \Pi (a b c : Nat) -> a < b -> b < c -> \Sigma (a < c) (suc a < c) => kt-auto
+\func element {xs : Arr Int32} (n : alen xs <= 1000) (all : \Pi (i : Nat) -> i < alen xs -> between 0 10000 (nth xs i)) {i : Int32} (q : i < alen xs)
+  : nth xs i <= 10000 => kt-auto
+\func largest {a b : Int32} (p : a <= 1000) (q : b <= 1000) : \Sigma (a <= imax a b) (b <= imax a b) (Or (imax a b = a) (imax a b = b)) => kt-auto
+\func either {a b c : Nat} (o : Or (a < c) (b < c)) (p : a <= b) : a < c => kt-auto
+\func distance {a b : Nat} (p : a <= b) : natSub a b + natSub b a = natSub b a => kt-auto
+\func branch {c : Bool} {a : Nat} : if c a (suc a) <= suc a => kt-auto
+
+\func same-test {n : Nat} {lo hi : Int32} (p : lo <= hi) (q : hi < n) (r : n <= 100000) (b : Bool) (c : ilt lo hi = b) : lo < hi = b => kt-auto
+\func product-value {xs : Arr Int32} (n : alen xs <= 100000) (all : \Pi (i : Nat) -> i < alen xs -> between 0 10000 (nth xs i)) {lo hi : Int32} (p : lo <= hi) (q : hi < alen xs)
+  : imul (imin (nth xs lo) (nth xs hi)) (isub hi lo) = {Nat} natMin (nth xs lo) (nth xs hi) * natSub hi lo => kt-auto
+\func factors {a b c d : Nat} (p : a <= c) (q : b <= d) : a * b <= d * c => kt-auto
+\func equal-index {xs : Arr Int32} {i j : Nat} (p : i <= j) (q : j < suc i) : nth xs i = nth xs j => kt-auto
+\func least {xs : Arr Int32} {k : Nat} (all : \Pi (i : Nat) -> i < k -> 5 <= nth xs i) (last : 5 <= nth xs k) (i : Nat) (p : i < suc k) : 5 <= nth xs i => kt-auto
+\func witness {xs : Arr Int32} {i : Int32} (p : i < alen xs) (q : 7 <= nth xs i) : \Sigma (j : Nat) (j < alen xs) (5 <= nth xs j) => kt-auto
+\func one-of {a b c : Nat} (p : b <= suc c) : a <= c or b <= suc a => kt-auto
+\func excess {a b : Int32} (p : a <= 100000) (q : b <= 100000) : imax (isub a b) 0 = {Nat} natSub a b => kt-auto
+\func from-minus-one {a : Int32} (p : a <= 100000) : imax (neg32 1) a = a => kt-auto

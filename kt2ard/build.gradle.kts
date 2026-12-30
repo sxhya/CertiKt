@@ -1,5 +1,6 @@
 import java.io.ByteArrayOutputStream
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -26,6 +27,7 @@ application {
 val repoDir = rootProject.layout.projectDirectory
 val samplesDir = repoDir.dir("samples/problems")
 val kotlinSharedDir = repoDir.dir("kotlin-shared")
+val ktAutoDir = repoDir.dir("kt-auto")
 
 // An Arend library as a task input: its files without the state an Arend daemon keeps in it, `.arend/`
 // (a socket, which Gradle cannot snapshot, and logs).
@@ -91,12 +93,14 @@ tasks.register<JavaExec>("checkSamples") {
         "current output, and checks it and the proofs in samples/proofs with Arend. Writes nothing into the repository. " +
         "Select problems with -Pproblems=005,016 (default: all)."
     samples(update = false)
+    dependsOn("compileKtAuto")
     // Up to date when nothing it reads has changed: kt2ard, the problems, the proofs, the library.
     inputs.dir(samplesDir).withPropertyName("problems")
     inputs.files(arendLibrary(repoDir.dir("samples/proofs"))).withPropertyName("proofs")
     inputs.files(repoDir.file("arend-lib.zip")).withPropertyName("arendLib")
     inputs.files(arendLibrary(repoDir.dir("samples/kt2ard-samples"))).withPropertyName("generated")
     inputs.files(arendLibrary(kotlinSharedDir)).withPropertyName("kotlinShared")
+    inputs.files(arendLibrary(ktAutoDir)).withPropertyName("ktAuto")
     inputs.property("selection", problems)
     inputs.property("skipArend", skipArend)
     val marker = samplesOutput.map { it.file("checked") }
@@ -107,6 +111,7 @@ tasks.register<JavaExec>("checkSamples") {
 tasks.register<JavaExec>("updateSamples") {
     description = "Like checkSamples, but first brings samples/kt2ard-samples up to date with kt2ard's output."
     samples(update = true)
+    dependsOn("compileKtAuto")
     outputs.upToDateWhen { false }
 }
 
@@ -161,6 +166,65 @@ tasks.register<Exec>("testKotlinShared") {
     }
 }
 
+// The jar of the arend CLI, whose API the tactics of kt-auto are compiled against: -ParendJar=<path>, else the one that
+// the `arend` script runs.
+val arendJar = providers.gradleProperty("arendJar").orElse(providers.provider {
+    val script = File(arendExecutable.get()).takeIf { it.isFile && it.length() < 100_000 }?.readText().orEmpty()
+    Regex("""-jar\s+"?([^\s"]+\.jar)""").find(script)?.groupValues?.get(1)
+        ?: throw GradleException("Cannot tell from ${arendExecutable.get()} where the jar of Arend is: pass -ParendJar=<path>")
+})
+
+// The tactics `kt-linarith` and `kt-auto`, an Arend extension: Arend loads the classes from kt-auto/ext.
+val compileKtAuto = tasks.register<JavaCompile>("compileKtAuto") {
+    group = "certikotlin"
+    description = "Compiles the tactics of kt-auto into kt-auto/ext, where Arend looks for them."
+    onlyIf("-PskipArend was not given") { !skipArend.get() }
+    source(ktAutoDir.dir("meta"))
+    classpath = files(arendJar)
+    destinationDirectory = ktAutoDir.dir("ext")
+    options.release = 21
+    options.encoding = "UTF-8"
+}
+
+// Goals that the tactics prove, and goals that they have to refuse.
+tasks.register("testKtAuto") {
+    group = "certikotlin"
+    description = "Typechecks kt-auto and its tests with the arend CLI, and checks that it rejects false goals."
+    onlyIf("-PskipArend was not given") { !skipArend.get() }
+    dependsOn(compileKtAuto)
+    inputs.files(arendLibrary(kotlinSharedDir)).withPropertyName("kotlinShared")
+    inputs.files(arendLibrary(ktAutoDir)).withPropertyName("ktAuto")
+    val marker = layout.buildDirectory.file("kt-auto-tested")
+    outputs.file(marker).withPropertyName("marker")
+    doLast {
+        fun arend(vararg args: String): String {
+            val log = File.createTempFile("arend", ".log")
+            try {
+                val process = ProcessBuilder(arendExecutable.get(), "--no-daemon", "-L", repoDir.asFile.path, *args)
+                    .redirectErrorStream(true).redirectOutput(log).start()
+                if (!process.waitFor(arendTimeout.get(), TimeUnit.SECONDS)) {
+                    process.descendants().forEach { it.destroyForcibly() }
+                    process.destroyForcibly().waitFor()
+                    throw GradleException("arend ${args.joinToString(" ")} took more than ${arendTimeout.get()} s")
+                }
+                return log.readText()
+            } finally {
+                log.delete()
+            }
+        }
+        for (args in listOf(arrayOf(ktAutoDir.asFile.path), arrayOf(ktAutoDir.asFile.path, "-t", "Kt.AutoTest"))) {
+            val output = arend(*args)
+            if ("--- Done" !in output || "[ERROR]" in output || "[GOAL]" in output) throw GradleException("kt-auto does not typecheck:\n$output")
+        }
+        val rejected = ktAutoDir.dir("rejected")
+        val goals = rejected.file("src/Rejected.ard").asFile.readLines().count { it.endsWith("=> kt-auto") }
+        val output = arend(rejected.asFile.path)
+        val errors = Regex("""\[ERROR].*cannot prove the goal|\[ERROR].*gave up on the goal""").findAll(output).map { it.value.substringBefore(" kt-").substringBeforeLast(':').substringBeforeLast(':') }.toSet().size
+        if ("--- Done" !in output || goals == 0 || errors != goals) throw GradleException("kt-auto should reject $goals goals, and rejected $errors:\n$output")
+        marker.get().asFile.writeText("ok\n")
+    }
+}
+
 tasks.check {
-    dependsOn("checkSamples", "testKotlinShared")
+    dependsOn("checkSamples", "testKotlinShared", "testKtAuto")
 }

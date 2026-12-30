@@ -1,266 +1,60 @@
 -- | Proof of 005's statement from the generated goals of `maxArea` (SolutionGoals.ard).
 --
--- The loop keeps two pointers `lo <= hi` and the best area found, `maxArea`. Its invariant: every
--- pair of lines not both inside `[lo, hi]` holds at most `maxArea`, and `maxArea` is 0 or the area
--- of a pair. An iteration measures the pair `(lo, hi)` and moves the pointer at the lower line: a
--- pair with that line and a line inside is no wider and no higher than `(lo, hi)`, so it holds no
--- more. When the pointers meet, no pair is left inside. The measure is `hi - lo`.
--- The walk through the code is generated; what is proved here is the invariant's preservation
--- (`next`), its start (`start-facts`) and its use at the exit (`exit-answer`).
+-- The loop keeps two pointers `lo <= hi` and the best area found, `maxArea`. Its invariant: every pair of lines not
+-- both inside `[lo, hi]` holds at most `maxArea`, and `maxArea` is 0 or the area of a pair. An iteration measures the
+-- pair `(lo, hi)` and moves the pointer at the lower line: a pair with that line and a line inside is no wider and no
+-- higher than `(lo, hi)`, so it holds no more. When the pointers meet, no pair is left inside. The measure is `hi - lo`.
+--
+-- What is written here is the invariant, and which pair to take when the best area is 0. `kt-auto` (kt-auto/README.md)
+-- proves every goal from it, the argument about moving a pointer included.
+\import Kt.Auto
 \import Kt.Base
 \import Kt.Int32
 \import Kt.Pure
-\import Kt.Control
 \import Kt.Spec
 \import Kt.Lemmas
 \import Kt.Arith
-\import Kt.Loops
 \import problems.p005_container_with_most_water.Solution
 \import problems.p005_container_with_most_water.SolutionGoals
 \import problems.p005_container_with_most_water.Spec
 
-\func H (heights : Arr Int32) : Nat -> Nat => \lam i => nth heights i
+-- | The water between the lines at `i < j`.
+\func areaN (a : Arr Int32) (i j : Nat) : Nat => natMin (nth a i) (nth a j) Nat.* natSub j i
 
--- | The water between the lines at `i` and `j`, as a natural number.
-\func areaN (h : Nat -> Nat) (i j : Nat) : Nat => natMin (h i) (h j) Nat.* (natSub i j Nat.+ natSub j i)
+-- | Some pair of lines holds `m`.
+\func Best (a : Arr Int32) (m : Nat) : \Type => \Sigma (i j : Nat) (i < j) (j < alen a) (areaN a i j = m)
 
-\func areaN-lt (h : Nat -> Nat) {i j : Nat} (p : leN i j = true) : areaN h i j = natMin (h i) (h j) Nat.* natSub j i
-  => pmap (\lam z => natMin (h i) (h j) Nat.* (z Nat.+ natSub j i)) (natSub-zero p)
-
-\func areaN-sym (h : Nat -> Nat) (i j : Nat) : areaN h i j = areaN h j i
-  => pmap2 (Nat.*) (natMin-comm {h i} {h j}) (plus-comm (natSub i j) (natSub j i))
-
--- | Each height is at most `C`, there are at most `N` lines, and `C * N` is below 2^31.
-\func Bounds (heights : Arr Int32) (C N : Nat) : \Type =>
-  \Sigma (\Pi (i : Nat) -> ltN i (alen heights) = true -> leN (nth heights i) C = true)
-         (ltN (C Nat.* N) 2147483648 = true)
-         (leN (alen heights) N = true)
-         (ltN N 2147483648 = true)
-         (ltN C 2147483648 = true)
-
-\func areaN-bound {heights : Arr Int32} {C N : Nat} (B : Bounds heights C N) {i j : Nat} (ij : leN i j = true) (jn : ltN j (alen heights) = true)
-  : leN (areaN (H heights) i j) (C Nat.* N) = true
-  => transport (\lam z => leN z (C Nat.* N) = true) (inv (areaN-lt (H heights) ij))
-       (leN-mul (leN-trans natMin-le-l (B.1 i (leN-ltN-trans ij jn)))
-                (leN-trans (natSub-le {j} {i}) (leN-of-ltN (ltN-leN-trans jn B.3))))
-
-\func State => \Sigma Int32 Int32 Int32
-
--- | `m` is 0 or the area of a pair of lines.
-\func Witness (h : Nat -> Nat) (n : Nat) (m : Nat) : \Type =>
-  Or (m = 0) (\Sigma (i j : Nat) (ltN i j = true) (ltN j n = true) (areaN h i j = m))
-
--- | The loop's invariant at the state `(maxArea, lo, hi)`.
-\func Inv (h : Nat -> Nat) (n C N : Nat) (s : State) : \Type =>
-  \Sigma (leN s.2 s.3 = true)
-         (ltN s.3 n = true)
-         (\Pi (i j : Nat) -> ltN i j = true -> ltN j n = true -> Or (ltN i s.2 = true) (ltN s.3 j = true) -> leN (areaN h i j) s.1 = true)
-         (Witness h n s.1)
-         (leN s.1 (C Nat.* N) = true)
-
-\func ltN-pred {a b : Nat} (p : ltN a b = true) : leN a (natPred b) = true \elim b
-  | 0 => absurd (false/=true (inv (ltN-0-right {a}) *> p))
-  | suc b => ltN-to-leN p
-
-\func pred-lt-eq {b j : Nat} (p : ltN (natPred b) j = true) (q : leN j b = true) (b0 : ltN 0 b = true) : j = b \elim b
-  | 0 => absurd (false/=true b0)
-  | suc b => leN-antisym q (ltN-to-leN p)
-
-\func or-elim {A B C : \Type} (o : Or A B) (f : A -> C) (g : B -> C) : C \elim o
-  | inl a => f a
-  | inr b => g b
-
-\func newBest (heights : Arr Int32) (s : State) : Int32 =>
-  imax s.1 (imul (imin (nth heights s.2) (nth heights s.3)) (isub s.3 s.2))
-
--- | An iteration's successor state keeps the invariant and has a smaller `hi - lo`: the loop's
--- goals `tnext15` and `tnext15'1`.
-\func Out (heights : Arr Int32) (C N : Nat) (s s' : State) : \Type =>
-  \Sigma (Inv (H heights) (alen heights) C N s') (ltN (natSub s'.3 s'.2) (natSub s.3 s.2) = true)
-
--- | What an iteration does: move `lo` if the line at `lo` is lower, else `hi`.
-\func next (heights : Arr Int32) (C N : Nat) (B : Bounds heights C N)
-  (s : State) (I : Inv (H heights) (alen heights) C N s)
-  (lt : ilt s.2 s.3 = true)
-  : \Sigma (ilt (nth heights s.2) (nth heights s.3) = true -> Out heights C N s (newBest heights s, iinc s.2, s.3))
-           (ilt (nth heights s.2) (nth heights s.3) = false -> Out heights C N s (newBest heights s, s.2, idec s.3))
-  => \let | n => alen heights
-          | h => H heights
-          | lo => s.2
-          | hi => s.3
-          | hn : ltN hi n = true => I.2
-          | hN : leN hi N = true => leN-of-ltN (ltN-leN-trans hn B.3)
-          | loN : leN lo N = true => leN-trans I.1 hN
-          | lo<hi : ltN lo hi = true => inv (ilt-small' loN hN B.4) *> lt
-          | ln : ltN lo n = true => ltN-trans lo<hi hn
-          | hl => nth heights lo
-          | hh => nth heights hi
-          | hlC : leN hl C = true => B.1 lo ln
-          | hhC : leN hh C = true => B.1 hi hn
-          | areaV : imul (imin hl hh) (isub hi lo) = {Nat} areaN h lo hi
-              => \let | prod : leN (natMin hl hh Nat.* natSub hi lo) (C Nat.* N) = true
-                          => transport (\lam z => leN z (C Nat.* N) = true) (areaN-lt h (leN-of-ltN lo<hi)) (areaN-bound B (leN-of-ltN lo<hi) hn)
-                 \in imul-small (transport (\lam z => ltN z 4294967296 = true)
-                                  (inv (pmap2 (Nat.*) (imin-small (small-of-le hlC B.5) (small-of-le hhC B.5)) (isub-small (leN-of-ltN lo<hi))))
-                                  (ltN-trans (leN-ltN-trans prod B.2) idp))
-                     *> pmap2 (Nat.*) (imin-small (small-of-le hlC B.5) (small-of-le hhC B.5)) (isub-small (leN-of-ltN lo<hi))
-                     *> inv (areaN-lt h (leN-of-ltN lo<hi))
-          | area => imul (imin hl hh) (isub hi lo)
-          | areaC : leN (areaN h lo hi) (C Nat.* N) = true => areaN-bound B (leN-of-ltN lo<hi) hn
-          | areaS : isNeg area = false => small-of (transport (\lam z => ltN z 2147483648 = true) (inv areaV) (leN-ltN-trans areaC B.2))
-          | m'V : imax s.1 area = {Nat} natMax s.1 (areaN h lo hi)
-              => imax-small (small-of (leN-ltN-trans I.5 B.2)) areaS *> pmap (natMax s.1) areaV
-          | m' => imax s.1 area
-          | m'C : leN m' (C Nat.* N) = true => transport (\lam z => leN z (C Nat.* N) = true) (inv m'V) (natMax-le I.5 areaC)
-          | old (i j : Nat) (ij : ltN i j = true) (jn : ltN j n = true) (o : Or (ltN i lo = true) (ltN hi j = true)) : leN (areaN h i j) m' = true
-              => transport (\lam z => leN (areaN h i j) z = true) (inv m'V) (leN-trans (I.3 i j ij jn o) natMax-ge-l)
-          | here : leN (areaN h lo hi) m' = true => transport (\lam z => leN (areaN h lo hi) z = true) (inv m'V) natMax-ge-r
-          | wit : Witness h n m'
-              => ltN-cases {Witness h n m'} s.1 (areaN h lo hi)
-                   (\lam q => inr (lo, hi, lo<hi, hn, inv (m'V *> natMax-eq-r (leN-of-ltN q))))
-                   (\lam q => or-elim {_} {_} {Witness h n m'} I.4 (\lam z => inl (m'V *> natMax-eq-l q *> z))
-                                          (\lam w => inr (w.1, w.2, w.3, w.4, w.5 *> inv (m'V *> natMax-eq-l q))))
-     \in (\lam c =>
-         \let | hl<hh : ltN hl hh = true => inv (ilt-small (small-of-le hlC B.5) (small-of-le hhC B.5)) *> c
-              | loV : iinc lo = {Nat} suc lo => iinc-small loN B.4
-         \in ((transport (\lam z => leN z hi = true) (inv loV) (ltN-to-leN lo<hi),
-            hn,
-            \lam i j ij jn o => or-elim o
-              (\lam il => ltN-cases i lo (\lam q => old i j ij jn (inl q))
-                 (\lam q => ltN-cases hi j (\lam r => old i j ij jn (inr r))
-                   (\lam r =>
-                     \let ieq : i = lo => leN-antisym (ltN-to-leN (transport (\lam z => ltN i z = true) loV il)) q
-                     \in transport (\lam z => leN (areaN h z j) m' = true) (inv ieq)
-                          (leN-trans
-                            (transport2-le (inv (areaN-lt h (leN-of-ltN (transport (\lam z => ltN z j = true) ieq ij)))) (inv (areaN-lt h (leN-of-ltN lo<hi)))
-                              (leN-mul (transport (\lam z => leN (natMin hl (h j)) z = true) (inv (natMin-eq-l (leN-of-ltN hl<hh))) natMin-le-l)
-                                       (natSub-mono-l r)))
-                            here))))
-              (\lam hj => old i j ij jn (inr hj)),
-            wit,
-            m'C),
-           (transport (\lam z => ltN (natSub hi z) (natSub hi lo) = true) (inv loV) (natSub-suc-ltN lo<hi))),
-       \lam c =>
-         \let | hh<=hl : leN hh hl = true => leN-intro (inv (ilt-small (small-of-le hlC B.5) (small-of-le hhC B.5)) *> c)
-              | hi0 : ltN 0 hi = true => leN-ltN-trans {0} {lo} {hi} (leN-0 {lo}) lo<hi
-              | hiV : idec hi = {Nat} natPred hi => idec-small hi0
-         \in ((transport (\lam z => leN lo z = true) (inv hiV) (ltN-pred lo<hi),
-            transport (\lam z => ltN z n = true) (inv hiV) (leN-ltN-trans natPred-le hn),
-            \lam i j ij jn o => or-elim o
-              (\lam il => old i j ij jn (inl il))
-              (\lam hj => ltN-cases hi j (\lam r => old i j ij jn (inr r))
-                 (\lam r => ltN-cases i lo (\lam q => old i j ij jn (inl q))
-                   (\lam q =>
-                     \let jeq : j = hi => pred-lt-eq (transport (\lam z => ltN z j = true) hiV hj) r hi0
-                     \in transport (\lam z => leN (areaN h i z) m' = true) (inv jeq)
-                          (leN-trans
-                            (transport2-le (inv (areaN-lt h (leN-of-ltN (transport (\lam z => ltN i z = true) jeq ij)))) (inv (areaN-lt h (leN-of-ltN lo<hi)))
-                              (leN-mul (transport (\lam z => leN (natMin (h i) hh) z = true) (inv (natMin-eq-r hh<=hl)) natMin-le-r)
-                                       (natSub-mono-r q)))
-                            here)))),
-            wit,
-            m'C),
-           (transport (\lam z => ltN (natSub z lo) (natSub hi lo) = true) (inv hiV) (natSub-pred-ltN lo<hi))))
-  \where
-    \func transport2-le {x x' y y' : Nat} (p : x = x') (q : y = y') (h : leN x y = true) : leN x' y' = true
-      => transport (\lam z => leN x' z = true) q (transport (\lam z => leN z y = true) p h)
-
-
--- The answer
-
-\func le-answer {x : Int} {a : Nat} {r : Int32} (lx : x = pos a) (rs : isNeg r = false) (le : leN a r = true) : (x <=Z toZ r) = true
-  => transport (\lam z => (z <=Z toZ r) = true) (inv lx) (transport (\lam z => (pos a <=Z z) = true) (inv (toZ-small rs)) (pos-le-intro le))
-
-\func area-nat {heights : Arr Int32} {C N : Nat} (B : Bounds heights C N) {i j : Nat}
-  (in : ltN i (alen heights) = true) (jn : ltN j (alen heights) = true) : area heights i j = pos (areaN (H heights) i j)
-  => pmap2 (\lam x y => minZ x y *Z pos (natSub i j Nat.+ natSub j i)) (toZ-small (small-of-le (B.1 i in) B.5)) (toZ-small (small-of-le (B.1 j jn) B.5))
-     *> pmap (\lam z => z *Z pos (natSub i j Nat.+ natSub j i)) (minZ-pos {nth heights i} {nth heights j})
-
--- | When the pointers meet, every pair has been accounted for.
-\func exit-answer (heights : Arr Int32) (C N : Nat) (B : Bounds heights C N) (n2 : leN 2 (alen heights) = true)
-  (s : State) (I : Inv (H heights) (alen heights) C N s) (ge : leN s.3 s.2 = true) : Answer heights s.1
-  => \let | n => alen heights
-          | h => H heights
-          | ms : isNeg s.1 = false => small-of (leN-ltN-trans I.5 B.2)
-          | upper-lt (i j : Nat) (ij : ltN i j = true) (jn : ltN j n = true) : leN (areaN h i j) s.1 = true
-              => I.3 i j ij jn (ltN-cases {Or (ltN i s.2 = true) (ltN s.3 j = true)} i s.2 (\lam q => inl q)
-                                  (\lam q => inr (leN-ltN-trans (leN-trans ge q) ij)))
-          | n1 : ltN 1 n = true => leN-to-ltN n2
-     \in (\lam i j in jn neq => le-answer (area-nat B in jn) ms
-            (ltN-cases {leN (areaN h i j) s.1 = true} i j (\lam q => upper-lt i j q jn)
-               (\lam q => transport (\lam z => leN z s.1 = true) (areaN-sym h j i)
-                    (upper-lt j i (leN-neq-lt q (eqN-sym *> not-true neq)) in))),
-          or-elim {_} {_} {\Sigma (i j : Nat) (ltN i n = true) (ltN j n = true) (not (eqN i j) = true) (area heights i j = toZ s.1)} I.4
-            (\lam z => (0, 1, ltN-trans {0} {1} {n} idp n1, n1, idp,
-                        area-nat B (ltN-trans {0} {1} {n} idp n1) n1
-                          *> pmap pos (leN-0-eq (transport (\lam y => leN (areaN h 0 1) y = true) z (upper-lt 0 1 idp n1)))
-                          *> inv (toZ-small ms *> pmap pos z)))
-            (\lam w => (w.1, w.2, ltN-trans w.3 w.4, w.4, pmap not (eqN-ltN w.3),
-                        area-nat B (ltN-trans w.3 w.4) w.4 *> pmap pos w.5 *> inv (toZ-small ms))))
-
-\func pred-lt-le {n j : Nat} (p : ltN (natPred n) j = true) (q : ltN 0 n = true) : leN n j = true \elim n
-  | 0 => absurd (false/=true q)
-  | suc n => ltN-to-leN p
-
-
--- | The facts the loop starts from: `hi = n - 1` is a valid index, and the invariant holds.
-\func start-facts {heights : Arr Int32} (inp : Input heights)
-  : \Sigma (ltN (isub (aSize heights) 1) (alen heights) = true)
-           (Inv (H heights) (alen heights) 10000 100000 (0, 0, isub (aSize heights) 1))
-  => \let | n => alen heights
-          | h => H heights
-          | size : aSize heights = {Nat} n => aSize-small (leN-ltN-trans inp.2 idp)
-          | n1 : ltN 1 n = true => leN-to-ltN inp.1
-          | n0 : ltN 0 n = true => ltN-trans {0} {1} {n} idp n1
-          | hi0 => isub (aSize heights) 1
-          | hiV : hi0 = {Nat} natPred n
-              => isub-small {aSize heights} {1} (transport (\lam z => leN 1 z = true) (inv size) (ltN-to-leN n0))
-                 *> pmap (\lam z => natSub z 1) size *> natSub-1 {n}
-          | hin : ltN hi0 n = true => transport (\lam z => ltN z n = true) (inv hiV) (natPred-lt n0)
-     \in (hin, (leN-0 {hi0}, hin,
-                \lam i j ij jn o => or-elim {_} {_} {leN (areaN h i j) 0 = true} o
-                  (\lam il => absurd (false/=true (inv (ltN-0-right {i}) *> il)))
-                  (\lam hj => absurd (false/=true (inv (ltN-irrefl {n})
-                                *> leN-ltN-trans (pred-lt-le (transport (\lam z => ltN z j = true) hiV hj) n0) jn))),
-                inl idp, leN-0 {10000 Nat.* 100000}))
-
-\func nonempty {heights : Arr Int32} (inp : Input heights) : aIsEmpty heights = false
-  => \let | n => alen heights
-          | size : aSize heights = {Nat} n => aSize-small (leN-ltN-trans inp.2 idp)
-          | n0 : ltN 0 n = true => ltN-trans {0} {1} {n} idp (leN-to-ltN inp.1)
-     \in pmap (\lam z => eqN z 0) size *> eqN-sym {n} {0} *> eqN-ltN {0} {n} n0
-
-\func inp-bounds {heights : Arr Int32} (inp : Input heights) : Bounds heights 10000 100000
-  => (\lam i q => (between-nat {10000} {nth heights i} (inp.3 i q)).2, idp, inp.2, idp, idp)
-
--- | `lo < hi` as numbers, from the test `ilt lo hi` and the invariant's bounds.
-\func lt-of {heights : Arr Int32} (inp : Input heights) {s : State}
-  (I : Inv (H heights) (alen heights) 10000 100000 s) (b : Bool) (c : ilt s.2 s.3 = b) : ltN s.2 s.3 = b
-  => \let | B => inp-bounds inp
-          | hN : leN s.3 100000 = true => leN-of-ltN (ltN-leN-trans I.2 B.3)
-          | loN : leN s.2 100000 = true => leN-trans I.1 hN
-     \in inv (ilt-small' loN hN B.4) *> c
-
--- The loop's invariants and measure.
 \func invs : maxArea-invariants \cowith
-  | loop15 heights m lo hi => Inv (H heights) (alen heights) 10000 100000 (m, lo, hi)
-  | loop15-measure heights m lo hi => natSub hi lo
-
-\func goals : maxArea-goals invs \cowith
-  | ret8 pre c8 => absurd (false/=true (inv (nonempty pre) *> c8))
-  | ret24 {heights} pre c8 {m} {lo} {hi} inv15 c15 =>
-    exit-answer heights 10000 100000 (inp-bounds pre) pre.1 (m, lo, hi) inv15
-      (leN-intro (lt-of pre {(m, lo, hi)} inv15 false c15))
+  | loop15 a m lo hi => \Sigma (lo <= hi) (hi < alen a)
+      (\Pi (i j : Nat) -> i < j -> j < alen a -> Or (i < lo) (hi < j) -> areaN a i j <= m)
+      (Or (m = {Nat} 0) (Best a m))
+      (m <= 1000000000)
+  | loop15-measure _ _ lo hi => natSub hi lo
 
 \func tgoals : maxArea-termination-goals invs \cowith
-  | tenter15 pre c8 => (start-facts pre).2
-  | fit15 {heights} pre c8 _ => transport (\lam z => ltN z (alen heights) = true) (inv (natSub-0 {isub (aSize heights) 1})) (start-facts pre).1
-  | bounds15 {heights} pre c8 {m} {lo} {hi} inv15 c15 => ltN-trans (lt-of pre {(m, lo, hi)} inv15 true c15) inv15.2
-  | bounds15'1 pre c8 inv15 c15 b15 => inv15.2
-  | tnext15 {heights} pre c8 {m} {lo} {hi} inv15 c15 b15 b15'1 c19
-      => (next heights 10000 100000 (inp-bounds pre) (m, lo, hi) inv15 c15).1 c19
-  | tnext15'1 {heights} pre c8 {m} {lo} {hi} inv15 c15 b15 b15'1 c19
-      => (next heights 10000 100000 (inp-bounds pre) (m, lo, hi) inv15 c15).2 c19
+  | tenter15 => kt-auto
+  | fit15 => kt-auto
+  | bounds15 => kt-auto
+  | bounds15'1 => kt-auto
+  | tnext15 => kt-auto
+  | tnext15'1 => kt-auto
+
+-- | When the pointers have met, every pair has been counted.
+\func every {a : Arr Int32} (pre : maxArea-pre a) {m lo hi : Int32} (inv : invs.loop15 a m lo hi) (c : ilt lo hi = false)
+  : \Pi (i j : Nat) -> i < j -> j < alen a -> areaN a i j <= m => kt-auto
+
+-- | If the best area is 0, then the first two lines have it.
+\func best {a : Arr Int32} (pre : maxArea-pre a) {m lo hi : Int32} (inv : invs.loop15 a m lo hi) (c : ilt lo hi = false) : Best a m
+  => \case inv.4 \with {
+    | inl z => (0, 1, idp, kt-auto, kt-auto (every pre inv c 0 1 idp))
+    | inr b => b
+  }
+
+\func area-eq {a : Arr Int32} (pre : maxArea-pre a) (i j : Nat) (ij : i < j) (jn : j < alen a) : \Sigma (area a i j = pos (areaN a i j)) (area a j i = pos (areaN a i j)) => kt-auto
+
+\func goals : maxArea-goals invs \cowith
+  | ret8 => kt-auto
+  | ret24 pre c8 inv c => kt-auto (every pre inv c, best pre inv c, area-eq pre)
 
 \func maxArea-proof : maxArea-contract => maxArea-sound invs goals tgoals
 
